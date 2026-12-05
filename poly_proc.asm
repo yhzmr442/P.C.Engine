@@ -542,12 +542,12 @@ udiv32:
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
-;   [div16d] (2 bytes) : Upper 16 bits of dividend
-;   [div16a] (2 bytes) : 16-bit divisor
+;   [div16d] (2 bytes) : Upper 14 bits of dividend
+;   [div16a] (2 bytes) : 15-bit divisor
 ;
 ; Outputs:
-;   [div16a] (2 bytes) : 16-bit quotient
-;   [div16b] (2 bytes) : 16-bit 16-bit remainder
+;   [div16a] (2 bytes) : 15-bit quotient
+;   [div16b] (2 bytes) : 15-bit 16-bit remainder
 ;
 ; Modifies:
 ;   A
@@ -572,12 +572,12 @@ udiv30:
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
-;   [div16d] (2 bytes) : Upper 16 bits of dividend
-;   [div16a] (2 bytes) : 16-bit divisor
+;   [div16d] (2 bytes) : Upper 14 bits of dividend
+;   [div16a] (2 bytes) : 15-bit divisor
 ;
 ; Outputs:
-;   [div16a] (2 bytes) : 16-bit quotient
-;   [div16b] (2 bytes) : 16-bit 16-bit remainder
+;   [div16a] (2 bytes) : 15-bit quotient
+;   [div16b] (2 bytes) : 15-bit 16-bit remainder
 ;
 ; Modifies:
 ;   A, X, Y
@@ -804,7 +804,7 @@ _udiv30:
 ;   [mul16d] (2 bytes) : Upper 16 bits of product
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 smul16:
 ;a eor b sign
@@ -892,7 +892,14 @@ initializeUmul16:
 ;   [mul16d] (2 bytes) : Upper 16 bits of product
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mulAddr0, mulAddr1
+;
+; Preserves:
+;   X, Y
+;
+; MPR:
+;   MUL_DATA_MAP
 ;===============================================================================
 umul16:
 		phy
@@ -983,78 +990,142 @@ umul16:
 ;   [mul16c] (2 bytes) : 16-bit square root (Result)
 ;
 ; Modifies:
-;   A
+;   A, P
+;   sqr32a (destroyed)
+;   work4a, work4b, work4c
+;
+; Preserves:
+;   X, Y
 ;===============================================================================
 sqrt32:
 		phx
 		phy
 
-		stzq	<work4a
-		stzq	<work4b
+;work clear
+		stz	<work4a
+		stz	<work4a+1
+		stz	<work4a+2
 
-		stzw	<mul16c
+		stz	<work4b
+		stz	<work4b+1
+		stz	<work4b+2
 
+;set loop counts
 		ldy	#15
 
 .loop:
-		tya
-		lsr	a
-		lsr	a
-		tax
+;set byte index
+		ldx	.work_index, y
+
+;2bits left shift work4a <= sqr32a
+		asl	<sqr32a, x
+		rol	<work4a
+		rol	<work4a+1
+		rol	<work4a+2
 
 		asl	<sqr32a, x
-		rolq	<work4a
-		asl	<sqr32a, x
-		rolq	<work4a
+		rol	<work4a
+		rol	<work4a+1
+		rol	<work4a+2
 
-		aslq	<work4b
-		smb0	<work4b
+;1bits left shift and set bit0 work4b
+		sec
+		rol	<work4b
+		rol	<work4b+1
+		rol	<work4b+2
 
-		aslw	<mul16c
+;subtract work4c = work4a - work4b
+		sec
+		lda	<work4a
+		sbc	<work4b
+		sta	<work4c
+		lda	<work4a+1
+		sbc	<work4b+1
+		sta	<work4c+1
+		lda	<work4a+2
+		sbc	<work4b+2
+		sta	<work4c+2
 
-		subq	<work4c, <work4a, <work4b
-		bcc	.jp00
+;work4a < work4b then .work4a_lt_work4b
+		bcc	.work4a_lt_work4b
 
-		movq	<work4a, <work4c
+;1bits left shift and set bit0 mul16c
+		sec
+		rol	<mul16c
+		rol	<mul16c+1
 
-		smb0	<mul16c
+;move work4a = work4c
+		lda	<work4c
+		sta	<work4a
+		lda	<work4c+1
+		sta	<work4a+1
+		lda	<work4c+2
+		sta	<work4a+2
 
-		incq	<work4b
+;increment work4b
+		inc	<work4b
+		bne	.inc_work4b_end
+		inc	<work4b+1
+		bne	.inc_work4b_end
+		inc	<work4b+2
+.inc_work4b_end:
 
-		bra	.jp01
-
-.jp00:
-		rmb0	<work4b
-
-.jp01:
+;check loop counts
 		dey
 		bpl	.loop
 
+		bra	.func_end
+
+.work4a_lt_work4b:
+;1bits left shift mul16c
+		asl	<mul16c
+		rol	<mul16c+1
+
+;clear bit0 work4b
+		rmb0	<work4b
+
+;check loop counts
+		dey
+		bpl	.loop
+
+.func_end:
 		ply
 		plx
 		rts
+
+.work_index
+		.db	0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3
 
 
 ;===============================================================================
 ; calcDistance
 ;-------------------------------------------------------------------------------
 ; Description:
-;   Calculates the Euclidean distance between two 2D points.
+;   Calculates the Euclidean distance between two 3D points.
 ;   Formula: mul16c = sqrt((x2 - x1)^2 + (y2 - y1)^2 + (z2 - z1)^2)
 ;
 ; Inputs:
 ;   [angleX0] (2 bytes) : X coordinate of first point (x1)
 ;   [angleY0] (2 bytes) : Y coordinate of first point (y1)
-;   [angleZ0] (2 bytes) : Y coordinate of first point (z1)
+;   [angleZ0] (2 bytes) : Z coordinate of first point (z1)
 ;   [angleX1] (2 bytes) : X coordinate of first point (x2)
 ;   [angleY1] (2 bytes) : Y coordinate of first point (y2)
-;   [angleZ1] (2 bytes) : Y coordinate of first point (z2)
+;   [angleZ1] (2 bytes) : Z coordinate of first point (z2)
+;
+; Requirements:
+;   Each coordinate difference must fit in signed 16-bit.
 ;
 ; Outputs:
 ;   [mul16c] (2 bytes)  : 16-bit calculated distance
 ;
 ; Modifies:
-;   A, X, Y
+;   A, P
+;   mul16a, mul16b, mul16c, mul16d
+;   sqr32a
+;   work4a
+;
+; Preserves:
+;   X, Y
 ;===============================================================================
 calcDistance:
 		subw	<mul16a, <angleX1, <angleX0
@@ -4183,6 +4254,8 @@ clip2DY0:
 ;   Calculates the relative rotation angles (ansAngleX, ansAngleY) required
 ;   to orient from the source point (X0, Y0, Z0) toward the target
 ;   point (X1, Y1, Z1).
+;   Assumes the object's forward direction is along the positive Z-axis (+Z)
+;   Rotation order: X-axis first, then Y-axis
 ;
 ; Inputs:
 ;   [angleX0] (2 byte)   : Source 3D coordinates
@@ -4198,13 +4271,37 @@ clip2DY0:
 ;
 ; Modifies:
 ;   A
+;   mul16a
+;   mul16b
+;   ansAngleX
+;   ansAngleY
+;   transform2DWork0
+;   vertexCount
 ;===============================================================================
 getAngle:
 		phx
 		phy
 
-		subw	<mul16a, <angleZ1, <angleZ0
-		subw	<mul16b, <angleX1, <angleX0
+		sec
+		lda	<angleZ1
+		sbc	<angleZ0
+		sta	<mul16a
+		sta	transform2DWork0+VZ
+		lda	<angleZ1+1
+		sbc	<angleZ0+1
+		sta	<mul16a+1
+		sta	transform2DWork0+VZ+1
+
+		sec
+		lda	<angleX1
+		sbc	<angleX0
+		sta	<mul16b
+		sta	transform2DWork0+VX
+		lda	<angleX1+1
+		sbc	<angleX0+1
+		sta	<mul16b+1
+		sta	transform2DWork0+VX+1
+
 		jsr	atan
 
 		tax
@@ -4212,9 +4309,7 @@ getAngle:
 		inc	a
 		sta	<ansAngleY
 
-		subw	transform2DWork0+VX, <angleX1, <angleX0
 		subw	transform2DWork0+VY, <angleY1, <angleY0
-		subw	transform2DWork0+VZ, <angleZ1, <angleZ0
 		mov	vertexCount, #1
 		jsr	vertexRotationY8
 
@@ -4223,17 +4318,6 @@ getAngle:
 		jsr	atan
 		sta	<ansAngleX
 
-;ansAngleX <= $40
-		cmp	#$41
-		bcc	.jpAtan00
-
-;ansAngleX >= $C0
-		cmp	#$C0
-		bcs	.jpAtan00
-
-		stz	<ansAngleX
-
-.jpAtan00:
 		ply
 		plx
 		rts
@@ -4254,7 +4338,8 @@ getAngle:
 ;   A                  : Calculated angle
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mul16a, mul16b
 ;===============================================================================
 atan:
 		phx
@@ -4316,6 +4401,7 @@ atan:
 _atan:
 ;mul16a = x(0 to 32767), mul16b = y(0 to 32767)
 ;A(0 to 64) = atan2(y/x)
+;MPR:ATAN_DATA_MAP
 		tma	#ATAN_DATA_MAP
 		pha
 
@@ -4327,6 +4413,7 @@ _atan:
 		beq	.jp01
 
 .jp03:
+;left shift until one of the top 3 bits is set
 		lda	<mul16a+1
 		ora	<mul16b+1
 		and	#$E0
@@ -4343,6 +4430,7 @@ _atan:
 		mov	<mul16b, <mul16b+1
 
 .jp01:
+;right-shifted so that it fits within 6 bits
 		lda	<mul16a
 		ora	<mul16b
 		and	#$C0
@@ -4353,6 +4441,7 @@ _atan:
 		bra	.jp01
 
 .jp00:
+;generate 12bit(mul16b[11-6]:mul16a[5-0]) index
 		lda	<mul16b
 		stz	<mul16b
 		lsr	a
@@ -4373,7 +4462,6 @@ _atan:
 
 		lda	<mul16a
 		rts
-
 
 
 ;===============================================================================

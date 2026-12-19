@@ -288,9 +288,9 @@ initializePsg:
 ;===============================================================================
 signExt:
 		and	#$80
-		beq	.convPositive
+		beq	.conv_positive
 		lda	#$FF
-.convPositive:
+.conv_positive:
 		rts
 
 
@@ -299,109 +299,116 @@ signExt:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs signed division: 32-bit dividend / 16-bit divisor.
-;   Formula: div16a div16b = div16d : div16c / div16a
+;
+; Formula:
+;   Quotient  = (div16d : div16c) / div16a
+;   Remainder = (div16d : div16c) % div16a
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
 ;   [div16d] (2 bytes) : Upper 16 bits of dividend
 ;   [div16a] (2 bytes) : 16-bit divisor
 ;
+; Preconditions:
+;   [div16a] != 0 (division by zero is undefined).
+;   [div16a] != $8000 (division by -32768 is undefined).
+;   The quotient must fit in 16 bits (overflow is not checked).
+;
 ; Outputs:
 ;   [div16a] (2 bytes) : 16-bit quotient
-;   [div16b] (2 bytes) : 16-bit 16-bit remainder
+;   [div16b] (2 bytes) : 16-bit remainder
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 sdiv32:
 		phx
 		phy
 
-;d sign
+;push div16d sign
 		lda	<div16d+1
 		pha
 
-;d eor a sign
+;push (div16d eor div16a) sign
 		eor	<div16a+1
 		pha
 
-;d sign
-		bbr7	<div16d+1, .sdiv16jp00
+;div16d sign
+		bbr7	<div16d+1, .div16d_plus
 
-;d neg
+;div16d neg
 		sec
 		cla
-		sbc	<mul16c
-		sta	<mul16c
+		sbc	<div16c
+		sta	<div16c
 
 		cla
-		sbc	<mul16c+1
-		sta	<mul16c+1
+		sbc	<div16c+1
+		sta	<div16c+1
 
 		cla
-		sbc	<mul16d
-		sta	<mul16d
+		sbc	<div16d
+		sta	<div16d
 
 		cla
-		sbc	<mul16d+1
-		sta	<mul16d+1
+		sbc	<div16d+1
+		sta	<div16d+1
 
-.sdiv16jp00:
-;a sign
-		bbr7	<div16a+1, .sdiv16jp01
+.div16d_plus:
+;div16a sign
+		bbr7	<div16a+1, .div16a_plus
 
-;a neg
+;div16a neg
 		sec
 		cla
-		sbc	<mul16a
-		sta	<mul16a
+		sbc	<div16a
+		sta	<div16a
 
 		cla
-		sbc	<mul16a+1
-		sta	<mul16a+1
+		sbc	<div16a+1
+		sta	<div16a+1
 
-.sdiv16jp01:
-
+.div16a_plus:
 		jsr	_udiv30
 
 ;anser sign
 		pla
-		bpl	.sdiv16jp02
+		bpl	.anser_plus
 
 ;anser neg
 		sec
 		cla
-		sbc	<mul16c
-		sta	<mul16a
+		sbc	<div16c
+		sta	<div16a
 
 		cla
-		sbc	<mul16c+1
-		sta	<mul16a+1
+		sbc	<div16c+1
+		sta	<div16a+1
 
-		bra	.sdiv16jp04
+		bra	.remainder_sign
 
-.sdiv16jp02:
+.anser_plus:
 		lda	<div16c
 		sta	<div16a
 		lda	<div16c+1
 		sta	<div16a+1
 
-.sdiv16jp04:
+.remainder_sign:
 ;remainder sign
 		pla
-		bpl	.sdiv16jp03
+		bpl	.remainder_plus
 
 ;remainder neg
 		sec
 		cla
-		sbc	<mul16b
-		sta	<mul16b
+		sbc	<div16b
+		sta	<div16b
 
 		cla
-		sbc	<mul16b+1
-		sta	<mul16b+1
+		sbc	<div16b+1
+		sta	<div16b+1
 
-.sdiv16jp03:
+.remainder_plus:
 		ply
 		plx
 		rts
@@ -412,41 +419,40 @@ sdiv32:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs unsigned division: 32-bit dividend / 16-bit divisor.
-;   Formula: div16a div16b = div16d : div16c / div16a
+;
+; Formula:
+;   Quotient  = (div16d : div16c) / div16a
+;   Remainder = (div16d : div16c) % div16a
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
 ;   [div16d] (2 bytes) : Upper 16 bits of dividend
 ;   [div16a] (2 bytes) : 16-bit divisor
 ;
+; Preconditions:
+;   [div16a] != 0 (division by zero is undefined).
+;   The quotient must fit in 16 bits (overflow is not checked).
+;
 ; Outputs:
 ;   [div16a] (2 bytes) : 16-bit quotient
-;   [div16b] (2 bytes) : 16-bit 16-bit remainder
+;   [div16b] (2 bytes) : 16-bit remainder
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 udiv32:
 		phx
 		phy
 
-;dec div16a
-		lda	<div16a
-		bne	.jp00
-		dec	<div16a+1
-.jp00:
-		dec	<div16a
+		ldx	#16
 
-		ldx	#$10
-		cly
 		asl	<div16c
 		rol	<div16c+1
 
-.jpPl00:
-;div16d
+.plus_loop:
 		rol	<div16d
 		rol	<div16d+1
-		tya
+		lda	#$80
 		rol	a
 		tay
 
@@ -460,36 +466,27 @@ udiv32:
 
 		tya
 		sbc	#$00
-		tay
 
-		bcc	.jpMi01
+		bcc	.minus_rol_div16c
 
-.jpPl01:
+.plus_rol_div16c:
 		rol	<div16c
 		rol	<div16c+1
 
 		dex
-		bne	.jpPl00
-
-		lda	<div16c
-		sta	<div16a
-		lda	<div16c+1
-		sta	<div16a+1
+		bne	.plus_loop
 
 		lda	<div16d
 		sta	<div16b
 		lda	<div16d+1
 		sta	<div16b+1
 
-		ply
-		plx
-		rts
+		bra	.function_end
 
-.jpMi00:
-;div16d
+.minus_loop:
 		rol	<div16d
 		rol	<div16d+1
-		tya
+		lda	#$7F
 		rol	a
 		tay
 
@@ -503,18 +500,17 @@ udiv32:
 
 		tya
 		adc	#$00
-		tay
 
-		bcs	.jpPl01
+		bcs	.plus_rol_div16c
 
-.jpMi01:
+.minus_rol_div16c:
 		rol	<div16c
 		rol	<div16c+1
 
 		dex
-		bne	.jpMi00
+		bne	.minus_loop
 
-		sec
+		clc
 		lda	<div16d
 		adc	<div16a
 		sta	<div16b
@@ -523,6 +519,7 @@ udiv32:
 		adc	<div16a+1
 		sta	<div16b+1
 
+.function_end:
 		lda	<div16c
 		sta	<div16a
 		lda	<div16c+1
@@ -547,7 +544,7 @@ udiv32:
 ;
 ; Outputs:
 ;   [div16a] (2 bytes) : 15-bit quotient
-;   [div16b] (2 bytes) : 15-bit 16-bit remainder
+;   [div16b] (2 bytes) : 15-bit remainder
 ;
 ; Modifies:
 ;   A
@@ -568,26 +565,33 @@ udiv30:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs unsigned division: 30-bit dividend / 15-bit divisor.
-;   Formula: div16a div16b = div16d : div16c / div16a
+;
+; Formula:
+;   Quotient  = (div16d : div16c) / div16a
+;   Remainder = (div16d : div16c) % div16a
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
 ;   [div16d] (2 bytes) : Upper 14 bits of dividend
 ;   [div16a] (2 bytes) : 15-bit divisor
 ;
+; Preconditions:
+;   [div16a] != 0 (division by zero is undefined).
+;   The quotient must fit in 15 bits (overflow is not checked).
+;
 ; Outputs:
 ;   [div16a] (2 bytes) : 15-bit quotient
-;   [div16b] (2 bytes) : 15-bit 16-bit remainder
+;   [div16b] (2 bytes) : 15-bit remainder
 ;
 ; Modifies:
-;   A, X, Y
+;   A, P, X, Y
 ;===============================================================================
 _udiv30:
 ;dec div16a
 		lda	<div16a
-		bne	.jp00
+		bne	.dec_div16a_low
 		dec	<div16a+1
-.jp00:
+.dec_div16a_low:
 		dec	<div16a
 
 		asl	<div16c
@@ -603,8 +607,7 @@ _udiv30:
 		ldy	<div16d+1
 
 ;----------------
-.jpPl00_A:
-;div16d
+.plus_loop:
 		txa
 		rol	a
 		tax
@@ -621,15 +624,13 @@ _udiv30:
 		sbc	<div16a+1
 		tay
 
-		bcc	.jpMi00_B
+		bcc	.minus_q_step0
 
-.jpPl00_B:
+.plus_q_step0:
 		rol	<div16c
 		rol	<div16c+1
 
 ;----------------
-.jpPl01_A:
-;div16d
 		txa
 		rol	a
 		tax
@@ -646,15 +647,13 @@ _udiv30:
 		sbc	<div16a+1
 		tay
 
-		bcc	.jpMi01_B
+		bcc	.minus_q_step1
 
-.jpPl01_B:
+.plus_q_step1:
 		rol	<div16c
 		rol	<div16c+1
 
 ;----------------
-.jpPl02_A:
-;div16d
 		txa
 		rol	a
 		tax
@@ -671,29 +670,23 @@ _udiv30:
 		sbc	<div16a+1
 		tay
 
-		bcc	.jpMi02_B
+		bcc	.minus_q_step2
 
-.jpPl02_B:
+.plus_q_step2:
 		rol	<div16c
 		rol	<div16c+1
 
 		dec	<work1a
-		bne	.jpPl00_A
+		bne	.plus_loop
 
 ;----------------
-.jpPlEnd:	lda	<div16c
-		sta	<div16a
-		lda	<div16c+1
-		sta	<div16a+1
-
 		stx	<div16b
 		sty	<div16b+1
 
-		rts
+		bra	.function_end
 
 ;----------------
-.jpMi00_A:
-;div16d
+.minus_loop:
 		txa
 		rol	a
 		tax
@@ -710,15 +703,13 @@ _udiv30:
 		adc	<div16a+1
 		tay
 
-		bcs	.jpPl00_B
+		bcs	.plus_q_step0
 
-.jpMi00_B:
+.minus_q_step0:
 		rol	<div16c
 		rol	<div16c+1
 
 ;----------------
-.jpMi01_A:
-;div16d
 		txa
 		rol	a
 		tax
@@ -735,15 +726,13 @@ _udiv30:
 		adc	<div16a+1
 		tay
 
-		bcs	.jpPl01_B
+		bcs	.plus_q_step1
 
-.jpMi01_B:
+.minus_q_step1:
 		rol	<div16c
 		rol	<div16c+1
 
 ;----------------
-.jpMi02_A:
-;div16d
 		txa
 		rol	a
 		tax
@@ -760,17 +749,16 @@ _udiv30:
 		adc	<div16a+1
 		tay
 
-		bcs	.jpPl02_B
+		bcs	.plus_q_step2
 
-.jpMi02_B:
+.minus_q_step2:
 		rol	<div16c
 		rol	<div16c+1
 
 		dec	<work1a
-		bne	.jpMi00_A
+		bne	.minus_loop
 
 ;----------------
-.jpMiEnd:
 		sec
 		txa
 		adc	<div16a
@@ -780,6 +768,7 @@ _udiv30:
 		adc	<div16a+1
 		sta	<div16b+1
 
+.function_end:
 		lda	<div16c
 		sta	<div16a
 		lda	<div16c+1
@@ -793,7 +782,9 @@ _udiv30:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs signed multiplication of two 16-bit integers.
-;   Formula: mul16d : mul16c = mul16a * mul16b
+;
+; Formula:
+;   mul16d : mul16c = mul16a * mul16b
 ;
 ; Inputs:
 ;   [mul16a] (2 bytes) : Multiplicand
@@ -807,15 +798,15 @@ _udiv30:
 ;   A, P
 ;===============================================================================
 smul16:
-;a eor b sign
+;div16a eor div16b sign
 		lda	<mul16a+1
 		eor	<mul16b+1
 		pha
 
-;a sign
-		bbr7	<mul16a+1, .smul16jp00
+;div16a sign
+		bbr7	<mul16a+1, .div16a_plus
 
-;a neg
+;div16a neg
 		sec
 		cla
 		sbc	<mul16a
@@ -825,11 +816,11 @@ smul16:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.smul16jp00:
-;b sign
-		bbr7	<mul16b+1, .smul16jp01
+.div16a_plus:
+;div16b sign
+		bbr7	<mul16b+1, .div16b_plus
 
-;b neg
+;div16b neg
 		sec
 		cla
 		sbc	<mul16b
@@ -839,12 +830,12 @@ smul16:
 		sbc	<mul16b+1
 		sta	<mul16b+1
 
-.smul16jp01:
+.div16b_plus:
 		jsr	umul16
 
 ;anser sign
 		pla
-		bpl	.smul16jp02
+		bpl	.anser_plus
 
 ;anser neg
 		sec
@@ -864,7 +855,7 @@ smul16:
 		sbc	<mul16d+1
 		sta	<mul16d+1
 
-.smul16jp02:
+.anser_plus:
 		rts
 
 
@@ -881,7 +872,9 @@ initializeUmul16:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs unsigned multiplication of two 16-bit integers.
-;   Formula: mul16d : mul16c = mul16a * mul16b
+;
+; Formula:
+;   mul16d : mul16c = mul16a * mul16b
 ;
 ; Inputs:
 ;   [mul16a] (2 bytes) : Multiplicand
@@ -1044,31 +1037,24 @@ sqrt32:
 		sta	<work4c+1
 		lda	<work4a+2
 		sbc	<work4b+2
-		sta	<work4c+2
 
 ;work4a < work4b then .work4a_lt_work4b
 		bcc	.work4a_lt_work4b
+
+;move work4a = work4c
+		sta	<work4a+2
+		lda	<work4c+1
+		sta	<work4a+1
+		lda	<work4c
+		sta	<work4a
 
 ;1bits left shift and set bit0 mul16c
 		sec
 		rol	<mul16c
 		rol	<mul16c+1
 
-;move work4a = work4c
-		lda	<work4c
-		sta	<work4a
-		lda	<work4c+1
-		sta	<work4a+1
-		lda	<work4c+2
-		sta	<work4a+2
-
 ;increment work4b
 		inc	<work4b
-		bne	.inc_work4b_end
-		inc	<work4b+1
-		bne	.inc_work4b_end
-		inc	<work4b+2
-.inc_work4b_end:
 
 ;check loop counts
 		dey

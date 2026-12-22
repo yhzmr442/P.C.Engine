@@ -535,19 +535,26 @@ udiv32:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs unsigned division: 30-bit dividend / 15-bit divisor.
-;   Formula: div16a div16b = div16d : div16c / div16a
+;
+; Formula:
+;   Quotient  = (div16d : div16c) / div16a
+;   Remainder = (div16d : div16c) % div16a
 ;
 ; Inputs:
 ;   [div16c] (2 bytes) : Lower 16 bits of dividend
 ;   [div16d] (2 bytes) : Upper 14 bits of dividend
 ;   [div16a] (2 bytes) : 15-bit divisor
 ;
+; Preconditions:
+;   [div16a] != 0 (division by zero is undefined).
+;   The quotient must fit in 15 bits (overflow is not checked).
+;
 ; Outputs:
 ;   [div16a] (2 bytes) : 15-bit quotient
 ;   [div16b] (2 bytes) : 15-bit remainder
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 udiv30:
 		phx
@@ -565,6 +572,8 @@ udiv30:
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Performs unsigned division: 30-bit dividend / 15-bit divisor.
+;   Pre-decrement div16a by 1 to cancel out the carry flag pushed from the sign bit
+;   (plus_loop: C=0 -> sbc subtracts div16a, minus_loop: C=1 -> adc adds div16a)
 ;
 ; Formula:
 ;   Quotient  = (div16d : div16c) / div16a
@@ -599,30 +608,27 @@ _udiv30:
 		rol	<div16d
 		rol	<div16d+1
 
+		ldx	#5
+
+		lda	<div16d
+		ldy	<div16d+1
+
 		asl	<div16c
 		rol	<div16c+1
 
-		mov	<work1a, #5
-		ldx	<div16d
-		ldy	<div16d+1
-
 ;----------------
 .plus_loop:
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		sbc	<div16a
-		tax
 
-		tya
+		say
 		sbc	<div16a+1
-		tay
+		say
 
 		bcc	.minus_q_step0
 
@@ -631,21 +637,17 @@ _udiv30:
 		rol	<div16c+1
 
 ;----------------
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		sbc	<div16a
-		tax
 
-		tya
+		say
 		sbc	<div16a+1
-		tay
+		say
 
 		bcc	.minus_q_step1
 
@@ -654,21 +656,17 @@ _udiv30:
 		rol	<div16c+1
 
 ;----------------
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		sbc	<div16a
-		tax
 
-		tya
+		say
 		sbc	<div16a+1
-		tay
+		say
 
 		bcc	.minus_q_step2
 
@@ -676,32 +674,28 @@ _udiv30:
 		rol	<div16c
 		rol	<div16c+1
 
-		dec	<work1a
+		dex
 		bne	.plus_loop
 
 ;----------------
-		stx	<div16b
+		sta	<div16b
 		sty	<div16b+1
 
 		bra	.function_end
 
 ;----------------
 .minus_loop:
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		adc	<div16a
-		tax
 
-		tya
+		say
 		adc	<div16a+1
-		tay
+		say
 
 		bcs	.plus_q_step0
 
@@ -710,21 +704,17 @@ _udiv30:
 		rol	<div16c+1
 
 ;----------------
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		adc	<div16a
-		tax
 
-		tya
+		say
 		adc	<div16a+1
-		tay
+		say
 
 		bcs	.plus_q_step1
 
@@ -733,21 +723,17 @@ _udiv30:
 		rol	<div16c+1
 
 ;----------------
-		txa
 		rol	a
-		tax
 
-		tya
+		say
 		rol	a
-		tay
+		say
 
-		txa
 		adc	<div16a
-		tax
 
-		tya
+		say
 		adc	<div16a+1
-		tay
+		say
 
 		bcs	.plus_q_step2
 
@@ -755,12 +741,11 @@ _udiv30:
 		rol	<div16c
 		rol	<div16c+1
 
-		dec	<work1a
+		dex
 		bne	.minus_loop
 
 ;----------------
 		sec
-		txa
 		adc	<div16a
 		sta	<div16b
 

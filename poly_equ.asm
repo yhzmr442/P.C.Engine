@@ -84,12 +84,15 @@ DIV_DATA_ADDR		.equ	$40
 
 ATAN_DATA_MAP		.equ	2
 ATAN_DATA_ADDR		.equ	$50
+ATAN_DATA_BASE_ADDR	.equ	$5000
 
 POLYGON_SIN8_MAP	.equ	2
 POLYGON_SIN8_ADDR	.equ	$40
 
 POLYGON_COS8_MAP	.equ	3
 POLYGON_COS8_ADDR	.equ	$60
+
+CLEAR_FUNC_BASE_ADDR	.equ	$4000
 
 ;----------------------------
 DRAWING_NO_0		.equ	$00

@@ -130,6 +130,543 @@
 		.org	$C000
 
 ;===============================================================================
+; neg16
+;-------------------------------------------------------------------------------
+; Description:
+;   Calculates the two's complement of a 16-bit integer.
+;
+; Formula:
+;   X:A = -X:A
+;
+; Inputs:
+;   X:A (2 bytes) : Signed 16-bit integer
+;
+; Outputs:
+;   X:A (2 bytes) : Negated signed 16-bit integer
+;
+; Modifies:
+;   A, P
+;===============================================================================
+neg16:
+		eor	#$FF
+		sax
+		eor	#$FF
+		sax
+		clc
+		adc	#1
+		sax
+		adc	#0
+		sax
+		rts
+
+
+;===============================================================================
+; getSin8
+;-------------------------------------------------------------------------------
+; Description:
+;   Retrieves the sine value from the lookup table.
+;
+; Formula:
+;   X:A = sin(angle)
+;
+; Inputs:
+;   Y (1 byte) : Angle index
+;
+; Outputs:
+;   X:A (2 bytes) : Signed 8.8 fixed-point sine value
+;
+; Modifies:
+;   A, X, P
+;===============================================================================
+getSin8:
+		ldx	sin8DataLow, y
+		lda	sin8DataHigh, y
+		bpl	.plus
+		and	#$7F
+		sax
+		jmp	neg16
+
+.plus:
+		sax
+		rts
+
+
+;===============================================================================
+; getCos8
+;-------------------------------------------------------------------------------
+; Description:
+;   Retrieves the cosine value from the lookup table.
+;
+; Formula:
+;   X:A = cos(angle)
+;
+; Inputs:
+;   Y (1 byte) : Angle index
+;
+; Outputs:
+;   X:A (2 bytes) : Signed 8.8 fixed-point cosine value
+;
+; Modifies:
+;   A, X, P
+;===============================================================================
+getCos8:
+		ldx	cos8DataLow, y
+		lda	cos8DataHigh, y
+		bpl	.plus
+		and	#$7F
+		sax
+		jmp	neg16
+
+.plus:
+		sax
+		rts
+
+
+;###############################################################################
+; Warning:
+; Matrix operations are relatively slow.
+;###############################################################################
+;===============================================================================
+; clearMatrix
+;-------------------------------------------------------------------------------
+; Description:
+;   Clears a 3x3 matrix by setting all elements to zero.
+;
+; Inputs:
+;   [matrix0] (2 bytes) : Pointer to the destination matrix
+;
+; Outputs:
+;   [matrix0] (18 bytes) : Cleared matrix
+;
+; Modifies:
+;   A, P
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+clearMatrix:
+		phy
+
+		cla
+		cly
+.loop:
+		sta	[matrix0], y
+		iny
+		cpy	#18
+		bne	.loop
+
+		ply
+		rts
+
+
+;===============================================================================
+; setMatrixRotationZ
+;-------------------------------------------------------------------------------
+; Description:
+;   Generates a 3x3 rotation matrix around the Z axis.
+;
+; Formula:
+;   |  cos(X)  sin(X)      0   |
+;   | -sin(X)  cos(X)      0   |
+;   |      0       0       1   |
+;
+; Inputs:
+;   X (1 byte) : Rotation angle index
+;   [matrix0] (2 bytes) : Pointer to the destination matrix
+;
+; Outputs:
+;   [matrix0] (18 bytes) : 3x3 rotation matrix in signed 8.8 format
+;
+; Modifies:
+;   A, P
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+setMatrixRotationZ:
+		phx
+		phy
+
+		jsr	clearMatrix
+
+;sin
+		phx
+		sxy
+		jsr	getSin8
+
+		ldy	#(0*3+1)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;-sin
+		jsr	neg16
+		ldy	#(1*3+0)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;cos
+		ply
+		jsr	getCos8
+
+		ldy	#(0*3+0)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;cos
+		ldy	#(1*3+1)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;1.0
+		ldy	#(2*3+2)*2
+		cla
+		sta	[matrix0], y
+		iny
+		lda	#$01
+		sta	[matrix0], y
+
+		ply
+		plx
+		rts
+
+
+;===============================================================================
+; setMatrixRotationY
+;-------------------------------------------------------------------------------
+; Description:
+;   Generates a 3x3 rotation matrix around the Y axis.
+;
+; Formula:
+;   |  cos(X)      0   sin(X)  |
+;   |      0       1       0   |
+;   | -sin(X)      0   cos(X)  |
+;
+; Inputs:
+;   X (1 byte) : Rotation angle index
+;   [matrix0] (2 bytes) : Pointer to the destination matrix
+;
+; Outputs:
+;   [matrix0] (18 bytes) : 3x3 rotation matrix in signed 8.8 format
+;
+; Modifies:
+;   A, P
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+setMatrixRotationY:
+		phx
+		phy
+
+		jsr	clearMatrix
+
+;sin
+		phx
+		sxy
+		jsr	getSin8
+
+		ldy	#(0*3+2)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;-sin
+		jsr	neg16
+		ldy	#(2*3+0)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;cos
+		ply
+		jsr	getCos8
+
+		ldy	#(0*3+0)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;cos
+		ldy	#(2*3+2)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;1.0
+		ldy	#(1*3+1)*2
+		cla
+		sta	[matrix0], y
+		iny
+		lda	#$01
+		sta	[matrix0], y
+
+		ply
+		plx
+		rts
+
+
+;===============================================================================
+; setMatrixRotationX
+;-------------------------------------------------------------------------------
+; Description:
+;   Generates a 3x3 rotation matrix around the X axis.
+;
+; Formula:
+;   |      1       0       0   |
+;   |      0   cos(X) -sin(X)  |
+;   |      0   sin(X)  cos(X)  |
+;
+; Inputs:
+;   X (1 byte) : Rotation angle index
+;   [matrix0] (2 bytes) : Pointer to the destination matrix
+;
+; Outputs:
+;   [matrix0] (18 bytes) : 3x3 rotation matrix in signed 8.8 format
+;
+; Modifies:
+;   A, P
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+setMatrixRotationX:
+		phx
+		phy
+
+		jsr	clearMatrix
+
+;sin
+		phx
+		sxy
+		jsr	getSin8
+
+		ldy	#(2*3+1)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;-sin
+		jsr	neg16
+		ldy	#(1*3+2)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;cos
+		ply
+		jsr	getCos8
+
+		ldy	#(1*3+1)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+		sax
+
+;cos
+		ldy	#(2*3+2)*2
+		sta	[matrix0], y
+		iny
+		sax
+		sta	[matrix0], y
+
+;1.0
+		ldy	#(0*3+0)*2
+		cla
+		sta	[matrix0], y
+		iny
+		lda	#$01
+		sta	[matrix0], y
+
+		ply
+		plx
+		rts
+
+
+;===============================================================================
+; transformVertices
+;-------------------------------------------------------------------------------
+; Description:
+;   Transforms multiple 3D vertices using a 3x3 transformation matrix.
+;
+; Formula:
+;   Vout = Vin * M
+;
+; Inputs:
+;   [matrix0] (2 bytes) : Pointer to the input vertex array
+;   [matrix1] (2 bytes) : Pointer to the transformation matrix
+;   [matrix2] (2 bytes) : Pointer to the output vertex array
+;   [vertexCount] (1 byte) : Number of vertices to transform
+;
+; Outputs:
+;   [matrix2] : Transformed vertex array
+;
+; Modifies:
+;   A, P
+;   [matrix0] (2 bytes) : Advanced by vertexCount * 6 bytes
+;   [matrix2] (2 bytes) : Advanced by vertexCount * 6 bytes
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+transformVertices:
+		phx
+
+		ldx	<vertexCount
+.loop:
+		jsr	transformVertex
+		addw	<matrix0, #6
+		addw	<matrix2, #6
+		dex
+		bne	.loop
+
+		plx
+		rts
+
+
+;===============================================================================
+; multiplyMatrix
+;-------------------------------------------------------------------------------
+; Description:
+;   Multiplies two 3x3 matrices.
+;
+; Formula:
+;   C = A * B
+;
+; Inputs:
+;   [matrix0] (2 bytes) : Pointer to the first input matrix (A)
+;   [matrix1] (2 bytes) : Pointer to the second input matrix (B)
+;   [matrix2] (2 bytes) : Pointer to the output matrix (C)
+;
+; Outputs:
+;   [matrix2] (18 bytes) : Resulting 3x3 matrix (C)
+;
+; Modifies:
+;   A, P
+;   [matrix0] (2 bytes) : Advanced by 18 bytes
+;   [matrix2] (2 bytes) : Advanced by 18 bytes
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+multiplyMatrix:
+		jsr	transformVertex
+
+		addw	<matrix0, #6
+		addw	<matrix2, #6
+		jsr	transformVertex
+
+		addw	<matrix0, #6
+		addw	<matrix2, #6
+		;;;jsr	transformVertex
+		;;;rts
+
+
+;===============================================================================
+; transformVertex
+;-------------------------------------------------------------------------------
+; Description:
+;   Transforms a single 3D vertex using a 3x3 transformation matrix.
+;
+; Formula:
+;   Vout = Vin * M
+;
+; Inputs:
+;   [matrix0] (2 bytes) : Pointer to the input vertex (X, Y, Z)
+;   [matrix1] (2 bytes) : Pointer to the transformation matrix
+;   [matrix2] (2 bytes) : Pointer to the output vertex (X, Y, Z)
+;
+; Outputs:
+;   [matrix2] (6 bytes) : Transformed vertex (X, Y, Z)
+;
+; Modifies:
+;   A, P
+;
+; Preserves:
+;   X, Y
+;===============================================================================
+transformVertex:
+		phx
+		phy
+
+		clx
+.loop0:
+		phx
+		cly
+
+		stzq	<matrixTemp
+
+.loop1:
+		lda	[matrix0], y
+		sta	mul16a
+		iny
+		lda	[matrix0], y
+		sta	mul16a+1
+		iny
+
+		sxy
+
+		lda	[matrix1], y
+		sta	mul16b
+		iny
+		lda	[matrix1], y
+		sta	mul16b+1
+		iny
+
+		jsr	smul16
+
+		addq	<matrixTemp, mul16c, <matrixTemp
+
+		iny
+		iny
+		iny
+		iny
+
+		sxy
+		cpy	#6
+		bne	.loop1
+
+		plx
+
+		txa
+		tay
+
+		lda	<matrixTemp+1
+		sta	[matrix2], y
+		iny
+		lda	<matrixTemp+2
+		sta	[matrix2], y
+
+		inx
+		inx
+		cpx	#6
+		bne	.loop0
+
+		ply
+		plx
+		rts
+
+
+;===============================================================================
 ; initializePolygonFunction
 ;-------------------------------------------------------------------------------
 ; Description:
@@ -185,7 +722,7 @@ initializePolygonFunction:
 ;initialize random
 		jsr	initializeRandom
 
-;initialize systen config
+;initialize system config
 		lda	#ATTR_SYSTEM_Z_MAX
 		jsr	setSystemConfig
 
@@ -217,7 +754,7 @@ setMainVolume:
 
 
 ;===============================================================================
-; initializePsg:
+; initializePsg
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Initializes PSG.
@@ -371,11 +908,11 @@ sdiv32:
 .div16a_plus:
 		jsr	_udiv30
 
-;anser sign
+;answer sign
 		pla
-		bpl	.anser_plus
+		bpl	.answer_plus
 
-;anser neg
+;answer neg
 		sec
 		cla
 		sbc	<div16c
@@ -387,7 +924,7 @@ sdiv32:
 
 		bra	.remainder_sign
 
-.anser_plus:
+.answer_plus:
 		lda	<div16c
 		sta	<div16a
 		lda	<div16c+1
@@ -439,6 +976,7 @@ sdiv32:
 ;
 ; Modifies:
 ;   A, P
+;   div16a, div16b, div16c, div16d
 ;===============================================================================
 udiv32:
 		phx
@@ -467,7 +1005,7 @@ udiv32:
 		tya
 		sbc	#$00
 
-		bcc	.minus_rol_div16c
+		bmi	.minus_rol_div16c
 
 .plus_rol_div16c:
 		rol	<div16c
@@ -501,7 +1039,7 @@ udiv32:
 		tya
 		adc	#$00
 
-		bcs	.plus_rol_div16c
+		bpl	.plus_rol_div16c
 
 .minus_rol_div16c:
 		rol	<div16c
@@ -555,6 +1093,7 @@ udiv32:
 ;
 ; Modifies:
 ;   A, P
+;   div16a, div16b, div16c, div16d
 ;===============================================================================
 udiv30:
 		phx
@@ -594,6 +1133,7 @@ udiv30:
 ;
 ; Modifies:
 ;   A, P, X, Y
+;   div16a, div16b, div16c, div16d
 ;===============================================================================
 _udiv30:
 ;dec div16a
@@ -781,17 +1321,18 @@ _udiv30:
 ;
 ; Modifies:
 ;   A, P
+;   mul16a, mul16b, mul16c, mul16d
 ;===============================================================================
 smul16:
-;div16a eor div16b sign
+;mul16a eor mul16b sign
 		lda	<mul16a+1
 		eor	<mul16b+1
 		pha
 
-;div16a sign
-		bbr7	<mul16a+1, .div16a_plus
+;mul16a sign
+		bbr7	<mul16a+1, .mul16a_plus
 
-;div16a neg
+;mul16a neg
 		sec
 		cla
 		sbc	<mul16a
@@ -801,11 +1342,11 @@ smul16:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.div16a_plus:
-;div16b sign
-		bbr7	<mul16b+1, .div16b_plus
+.mul16a_plus:
+;mul16b sign
+		bbr7	<mul16b+1, .mul16b_plus
 
-;div16b neg
+;mul16b neg
 		sec
 		cla
 		sbc	<mul16b
@@ -815,14 +1356,14 @@ smul16:
 		sbc	<mul16b+1
 		sta	<mul16b+1
 
-.div16b_plus:
+.mul16b_plus:
 		jsr	umul16
 
-;anser sign
+;answer sign
 		pla
-		bpl	.anser_plus
+		bpl	.answer_plus
 
-;anser neg
+;answer neg
 		sec
 		cla
 		sbc	<mul16c
@@ -840,11 +1381,11 @@ smul16:
 		sbc	<mul16d+1
 		sta	<mul16d+1
 
-.anser_plus:
+.answer_plus:
 		rts
 
 
-;----------------------------
+;===============================================================================
 initializeUmul16:
 ;
 		stz	<mulAddr0
@@ -872,6 +1413,7 @@ initializeUmul16:
 ; Modifies:
 ;   A, P
 ;   mulAddr0, mulAddr1
+;   mul16a, mul16b, mul16c, mul16d
 ;
 ; Preserves:
 ;   X, Y
@@ -1045,7 +1587,7 @@ sqrt32:
 		dey
 		bpl	.loop
 
-		bra	.func_end
+		bra	.function_end
 
 .work4a_lt_work4b:
 ;1bits left shift mul16c
@@ -1059,7 +1601,7 @@ sqrt32:
 		dey
 		bpl	.loop
 
-.func_end:
+.function_end:
 		ply
 		plx
 		rts
@@ -1079,9 +1621,9 @@ sqrt32:
 ;   [angleX0] (2 bytes) : X coordinate of first point (x1)
 ;   [angleY0] (2 bytes) : Y coordinate of first point (y1)
 ;   [angleZ0] (2 bytes) : Z coordinate of first point (z1)
-;   [angleX1] (2 bytes) : X coordinate of first point (x2)
-;   [angleY1] (2 bytes) : Y coordinate of first point (y2)
-;   [angleZ1] (2 bytes) : Z coordinate of first point (z2)
+;   [angleX1] (2 bytes) : X coordinate of second point (x2)
+;   [angleY1] (2 bytes) : Y coordinate of second point (y2)
+;   [angleZ1] (2 bytes) : Z coordinate of second point (z2)
 ;
 ; Requirements:
 ;   Each coordinate difference must fit in signed 16-bit.
@@ -1222,14 +1764,14 @@ getPadData:
 
 ;check reset
 		clc
-		bbr2	<padState, checkEnd
+		bbr2	<padState, .checkEnd
 		lda	<padLast
 		and	<padNow
 		and	#$08
-		beq	checkEnd
+		beq	.checkEnd
 
 		sec
-checkEnd:
+.checkEnd:
 		rts
 
 
@@ -1247,7 +1789,7 @@ checkEnd:
 ;   None
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 setSinCos8:
 		phx
@@ -1349,7 +1891,9 @@ unsetSinCos8:
 ;   [work2b] (2 bytes) : Rotated Y coordinate
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mul16a, mul16b, mul16c, mul16d
+;   work2c, work2d
 ;===============================================================================
 rotation8:
 		phy
@@ -1358,13 +1902,13 @@ rotation8:
 ;work2a * cosA
 		movw	<mul16a, <work2a
 
-;anser sign
+;answer sign
 		lda	<mul16a+1
 		eor	<saveCos8Data+1
 		pha
 
 ;a neg check
-		bbr7	<mul16a+1, .jpCosA_02
+		bbr7	<mul16a+1, .cosA_a_plus
 
 ;a neg
 		sec
@@ -1376,11 +1920,11 @@ rotation8:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.jpCosA_02:
-;mul16a*256 check
-		bbr0	<saveCos8Data+1, .jpCosA_00
+.cosA_a_plus:
+;mul16a * 256 check
+		bbr0	<saveCos8Data+1, .cosA_not_256
 
-;mul16a*256
+;mul16a * 256
 		stz	<work4c
 
 		lda	<mul16a
@@ -1389,9 +1933,9 @@ rotation8:
 		lda	<mul16a+1
 		sta	<work4c+2
 
-		bra	.jpCosA_03
+		bra	.cosA_check_answer_sign
 
-.jpCosA_00:
+.cosA_not_256:
 		ldy	<mul16a
 		lda	[cosLowAddr], y
 		sta	<work4c
@@ -1410,12 +1954,12 @@ rotation8:
 		adc	#0
 		sta	<work4c+2
 
-.jpCosA_03:
-;anser sign
+.cosA_check_answer_sign:
+;answer sign
 		pla
-		bpl	.jpCosA_End
+		bpl	.cosA_End
 
-;anser neg
+;answer neg
 		sec
 		cla
 		sbc	<work4c
@@ -1429,20 +1973,20 @@ rotation8:
 		sbc	<work4c+2
 		sta	<work4c+2
 
-.jpCosA_End:
+.cosA_End:
 ;================
 
 ;================
 ;work2b * sinA
 		movw	<mul16a, <work2b
 
-;anser sign
+;answer sign
 		lda	<mul16a+1
 		eor	<saveSin8Data+1
 		pha
 
 ;a neg check
-		bbr7	<mul16a+1, .jpSinA_02
+		bbr7	<mul16a+1, .sinA_a_plus
 
 ;a neg
 		sec
@@ -1454,11 +1998,11 @@ rotation8:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.jpSinA_02:
-;mul16a*256 check
-		bbr0	<saveSin8Data+1, .jpSinA_00
+.sinA_a_plus:
+;mul16a * 256 check
+		bbr0	<saveSin8Data+1, .sinA_not_256
 
-;mul16a*256
+;mul16a * 256
 		stz	<mul16c
 
 		lda	<mul16a
@@ -1467,9 +2011,9 @@ rotation8:
 		lda	<mul16a+1
 		sta	<mul16d
 
-		bra	.jpSinA_03
+		bra	.sinA_check_answer_sign
 
-.jpSinA_00:
+.sinA_not_256:
 		ldy	<mul16a
 		lda	[sinLowAddr], y
 		sta	<mul16c
@@ -1488,12 +2032,12 @@ rotation8:
 		adc	#0
 		sta	<mul16d
 
-.jpSinA_03:
-;anser sign
+.sinA_check_answer_sign:
+;answer sign
 		pla
-		bpl	.jpSinA_04
+		bpl	.sinA_answer_plus
 
-;anser neg
+;answer neg
 ;work2a * cosA - ( - ( work2b * sinA ) )
 		clc
 		lda	<work4c
@@ -1508,9 +2052,9 @@ rotation8:
 		adc	<mul16d
 		sta	<work4c+2
 
-		bra	.jpSinA_End
+		bra	.sinA_End
 
-.jpSinA_04:
+.sinA_answer_plus:
 ;work2a * cosA - work2b * sinA
 		sec
 		lda	<work4c
@@ -1525,20 +2069,20 @@ rotation8:
 		sbc	<mul16d
 		sta	<work4c+2
 
-.jpSinA_End:
+.sinA_End:
 ;================
 
 ;================
 ;work2a * sinA
 		movw	<mul16a, <work2a
 
-;anser sign
+;answer sign
 		lda	<mul16a+1
 		eor	<saveSin8Data+1
 		pha
 
 ;a neg check
-		bbr7	<mul16a+1, .jpSinB_02
+		bbr7	<mul16a+1, .sinB_a_plus
 
 ;a neg
 		sec
@@ -1550,11 +2094,11 @@ rotation8:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.jpSinB_02:
-;mul16a*256 check
-		bbr0	<saveSin8Data+1, .jpSinB_00
+.sinB_a_plus:
+;mul16a * 256 check
+		bbr0	<saveSin8Data+1, .sinB_not_256
 
-;mul16a*256
+;mul16a * 256
 		stz	<work4d
 
 		lda	<mul16a
@@ -1563,9 +2107,9 @@ rotation8:
 		lda	<mul16a+1
 		sta	<work4d+2
 
-		bra	.jpSinB_03
+		bra	.sinB_check_answer_sign
 
-.jpSinB_00:
+.sinB_not_256:
 		ldy	<mul16a
 		lda	[sinLowAddr], y
 		sta	<work4d
@@ -1584,12 +2128,12 @@ rotation8:
 		adc	#0
 		sta	<work4d+2
 
-.jpSinB_03:
-;anser sign
+.sinB_check_answer_sign:
+;answer sign
 		pla
-		bpl	.jpSinB_End
+		bpl	.sinB_End
 
-;anser neg
+;answer neg
 		sec
 		cla
 		sbc	<work4d
@@ -1603,19 +2147,19 @@ rotation8:
 		sbc	<work4d+2
 		sta	<work4d+2
 
-.jpSinB_End:
+.sinB_End:
 ;================
 
 ;================
 ;work2b * cosA
 		movw	<mul16a, <work2b
-;anser sign
+;answer sign
 		lda	<mul16a+1
 		eor	<saveCos8Data+1
 		pha
 
 ;a neg check
-		bbr7	<mul16a+1, .jpCosB_02
+		bbr7	<mul16a+1, .cosB_a_plus
 
 ;a neg
 		sec
@@ -1627,11 +2171,11 @@ rotation8:
 		sbc	<mul16a+1
 		sta	<mul16a+1
 
-.jpCosB_02:
-;mul16a*256 check
-		bbr0	<saveCos8Data+1, .jpCosB_00
+.cosB_a_plus:
+;mul16a * 256 check
+		bbr0	<saveCos8Data+1, .cosB_not_256
 
-;mul16a*256
+;mul16a * 256
 		stz	<mul16c
 
 		lda	<mul16a
@@ -1640,9 +2184,9 @@ rotation8:
 		lda	<mul16a+1
 		sta	<mul16d
 
-		bra	.jpCosB_03
+		bra	.cosB_check_answer_sign
 
-.jpCosB_00:
+.cosB_not_256:
 		ldy	<mul16a
 		lda	[cosLowAddr], y
 		sta	<mul16c
@@ -1661,12 +2205,12 @@ rotation8:
 		adc	#0
 		sta	<mul16d
 
-.jpCosB_03:
-;anser sign
+.cosB_check_answer_sign:
+;answer sign
 		pla
-		bpl	.jpCosB_04
+		bpl	.cosB_answer_plus
 
-;anser neg
+;answer neg
 ;work2a * sinA + ( - ( work2b * cosA ) )
 		sec
 		lda	<work4d
@@ -1681,9 +2225,9 @@ rotation8:
 		sbc	<mul16d
 		sta	<work4d+2
 
-		bra	.jpCosB_End
+		bra	.cosB_End
 
-.jpCosB_04:
+.cosB_answer_plus:
 ;work2a * sinA + work2b * cosA
 		clc
 		lda	<work4d
@@ -1698,7 +2242,7 @@ rotation8:
 		adc	<mul16d
 		sta	<work4d+2
 
-.jpCosB_End:
+.cosB_End:
 ;================
 
 		mov	<work2a, <work4c+1
@@ -1731,24 +2275,27 @@ rotation8:
 ;   [vertexDataTemp]        : Rotated X, Y, Z coordinates
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mul16a, mul16b, mul16c, mul16d
+;   work2a, work2b, work2c, work2d
+;   sinLowAddr, sinHighAddr, cosLowAddr, cosHighAddr
 ;===============================================================================
 vertexRotationZ8:
 		phx
 		phy
 
 		cpx	#0
-		beq	.jpEnd
+		beq	.function_end
 
 		lda	<vertexCount
-		beq	.jpEnd
+		beq	.function_end
 
 		jsr	setSinCos8
 
 		cly
 		ldx	<vertexCount
 
-.loop0:
+.loop:
 		lda	transform2DWork0+VX, y
 		sta	<work2a
 		lda	transform2DWork0+VX+1, y
@@ -1774,11 +2321,11 @@ vertexRotationZ8:
 		ady2	#6
 
 		dex
-		bne	.loop0
+		bne	.loop
 
 		jsr	unsetSinCos8
 
-.jpEnd:
+.function_end:
 		ply
 		plx
 
@@ -1804,24 +2351,27 @@ vertexRotationZ8:
 ;   [vertexDataTemp]        : Rotated X, Y, Z coordinates
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mul16a, mul16b, mul16c, mul16d
+;   work2a, work2b, work2c, work2d
+;   sinLowAddr, sinHighAddr, cosLowAddr, cosHighAddr
 ;===============================================================================
 vertexRotationY8:
 		phx
 		phy
 
 		cpx	#0
-		beq	.jpEnd
+		beq	.function_end
 
 		lda	<vertexCount
-		beq	.jpEnd
+		beq	.function_end
 
 		jsr	setSinCos8
 
 		cly
 		ldx	<vertexCount
 
-.loop0:
+.loop:
 		lda	transform2DWork0+VX, y
 		sta	<work2a
 		lda	transform2DWork0+VX+1, y
@@ -1847,11 +2397,11 @@ vertexRotationY8:
 		ady2	#6
 
 		dex
-		bne	.loop0
+		bne	.loop
 
 		jsr	unsetSinCos8
 
-.jpEnd:
+.function_end:
 		ply
 		plx
 
@@ -1877,24 +2427,27 @@ vertexRotationY8:
 ;   [vertexDataTemp]        : Rotated X, Y, Z coordinates
 ;
 ; Modifies:
-;   A
+;   A, P
+;   mul16a, mul16b, mul16c, mul16d
+;   work2a, work2b, work2c, work2d
+;   sinLowAddr, sinHighAddr, cosLowAddr, cosHighAddr
 ;===============================================================================
 vertexRotationX8:
 		phx
 		phy
 
 		cpx	#0
-		beq	.jpEnd
+		beq	.function_end
 
 		lda	<vertexCount
-		beq	.jpEnd
+		beq	.function_end
 
 		jsr	setSinCos8
 
 		cly
 		ldx	<vertexCount
 
-.loop0:
+.loop:
 		lda	transform2DWork0+VZ, y
 		sta	<work2a
 		lda	transform2DWork0+VZ+1, y
@@ -1920,11 +2473,11 @@ vertexRotationX8:
 		ady2	#6
 
 		dex
-		bne	.loop0
+		bne	.loop
 
 		jsr	unsetSinCos8
 
-.jpEnd:
+.function_end:
 		ply
 		plx
 
@@ -1984,7 +2537,7 @@ selectVertexRotation8:
 
 
 ;===============================================================================
-; vertexTranslationDatas
+; translateVertices
 ;-------------------------------------------------------------------------------
 ; Description:
 ;   Data block containing 3D vertex translation offsets (X, Y, Z).
@@ -2002,16 +2555,16 @@ selectVertexRotation8:
 ; Modifies:
 ;   A
 ;===============================================================================
-vertexTranslationDatas:
+translateVertices:
 		phx
 		phy
 
 		ldx	<vertexCount
-		beq	.vertexTranslationEnd
+		beq	.function_end
 
 		cly
 
-.vertexTranslationLoop:
+.loop:
 		clc
 		lda	transform2DWork0+VX, y
 		adc	<translationX
@@ -2039,9 +2592,9 @@ vertexTranslationDatas:
 		ady2	#6
 
 		dex
-		bne	.vertexTranslationLoop
+		bne	.loop
 
-.vertexTranslationEnd:
+.function_end:
 		ply
 		plx
 		rts
@@ -2060,9 +2613,15 @@ vertexTranslationDatas:
 ;
 ; Outputs:
 ;   [vertexDataTemp]        : Projected 2D screen  X, Y coordinates
+;   [vertexDataTemp1]       : Unprojected 2D screen X, Y, Z coordinates
 ;
 ; Modifies:
-;   A
+;   A, P
+;   vertexDataTemp1
+;   mul16a, mul16b, mul16c, mul16d
+;
+; MPR:
+;   DIV_DATA_MAP
 ;===============================================================================
 transform2D:
 		phx
@@ -2075,8 +2634,8 @@ transform2D:
 		ldy	<vertexCount
 		clx
 
-.transform2DLoop0:
-;Z0 < 128 check
+.loop:
+;Z0 < SCREEN_Z check
 		sec
 		lda	transform2DWork0+VZ, x	;Z0
 		sta	transform2DWork1+VZ, x
@@ -2085,10 +2644,8 @@ transform2D:
 		sta	transform2DWork1+VZ+1, x
 		sbc	#0
 
-		bpl	.transform2DJump05
-		jmp	.transform2DJump00
+		bmi	.inside_screen
 
-.transform2DJump05:
 ;X0 to mul16b
 		lda	transform2DWork0+VX, x
 		sta	transform2DWork1+VX, x
@@ -2137,9 +2694,9 @@ transform2D:
 		sbc	<mul16d+1
 		sta	transform2DWork0+VY+1, x
 
-		jmp	.transform2DJump01
+		bra	.next_loop
 
-.transform2DJump00:
+.inside_screen:
 		lda	transform2DWork0+VX, x
 		sta	transform2DWork1+VX, x
 		lda	transform2DWork0+VX+1, x
@@ -2155,11 +2712,11 @@ transform2D:
 		lda	#$80
 		sta	transform2DWork0+VZ+1, x
 
-.transform2DJump01:
+.next_loop:
 		adx2	#6
 
 		dey
-		jne	.transform2DLoop0
+		jne	.loop
 
 ;set MPR2 data
 		pla
@@ -2175,23 +2732,23 @@ transform2DProc:
 ;mul16d(very rough value) = mul16b(-32768 to 32767) * 128 / mul16a(128 to 32767)
 		phy
 
-		asl	<div16a
-		rol	<div16a+1
+		asl	<mul16a
+		rol	<mul16a+1
 
-		ldy	<div16a+1
+		ldy	<mul16a+1
 		lda	divBankData, y
 		tam	#DIV_DATA_MAP
 
 		lda	divAddrData, y
-		sta	<div16a+1
+		sta	<mul16a+1
 
-		lda	[div16a]
+		lda	[mul16a]
 		tay
-		inc	<div16a
-		lda	[div16a]
+		inc	<mul16a
+		lda	[mul16a]
 
-		sty	<div16a
-		sta	<div16a+1
+		sty	<mul16a
+		sta	<mul16a+1
 
 		ply
 
@@ -2202,17 +2759,19 @@ transform2DProc:
 ;===============================================================================
 _transform2DProc:
 ;
-		lda	<div16a+1
-		ora	<div16a
-		bne	.jp02
+;check zero mul16a
+		lda	<mul16a+1
+		ora	<mul16a
+		bne	.check_sign_b
 
 		movw	<mul16d, <mul16b
 		rts
 
-.jp02:
+.check_sign_b:
+;check sign mul16b
 		lda	<mul16b+1
 		pha
-		bpl	.jp00
+		bpl	.umul16_process
 
 		sec
 		cla
@@ -2223,11 +2782,11 @@ _transform2DProc:
 		sbc	<mul16b+1
 		sta	<mul16b+1
 
-.jp00:
+.umul16_process:
 		jsr	umul16
 
 		pla
-		bpl	.jp01
+		bpl	.function_end
 
 		sec
 		cla
@@ -2238,7 +2797,7 @@ _transform2DProc:
 		sbc	<mul16d+1
 		sta	<mul16d+1
 
-.jp01:
+.function_end:
 		rts
 
 
@@ -2255,22 +2814,22 @@ _transform2DProc:
 ;   [vertexCount] (1 byte)  : Number of vertices to copy
 ;
 ; Outputs:
-;   [transform2DWork0]      : Work buffer populated with vertex data
+;   [vertexDataTemp]      : Work buffer populated with vertex data
 ;
 ; Modifies:
-;   A
+;   A, P
 ;===============================================================================
 moveToTransform2DWork0:
 		lda	<vertexCount
-		beq	.jpEnd
+		beq	.function_end
 
 		stz	tiiCnt+1
 		asl	a
 		rol	tiiCnt+1
 		adc	<vertexCount
-		bcc	.jp0
+		bcc	.clear_carry
 		inc	tiiCnt+1
-.jp0:
+.clear_carry:
 		asl	a
 		sta	tiiCnt
 		rol	tiiCnt+1
@@ -2279,7 +2838,7 @@ moveToTransform2DWork0:
 		movw	tiiDst, #transform2DWork0
 		jmp	tiiFunction
 
-.jpEnd:
+.function_end:
 		rts
 
 
@@ -2293,10 +2852,11 @@ moveToTransform2DWork0:
 ;   A                            : Base color palette index
 ;
 ; Outputs:
-;   [polygonColorIndex] (1 byte) : Work variable updated with the index
+;   polygonColorIndex (1 byte) : Work variable updated with the index
 ;
 ; Modifies:
 ;   A
+;   polygonColorIndex
 ;===============================================================================
 setPolygonColorIndex:
 		sta	<polygonColorIndex
@@ -2338,9 +2898,9 @@ putPolygonBuffer:
 
 		movw	<polyBufferAddr, polyBufferStart
 
-		bra	.putPolyBufferLoop0
+		bra	.loop0
 
-.circleProc:
+.circle_process:
 ;circle process
 		ldy	#6
 		lda	[polyBufferAddr], y	;X
@@ -2366,9 +2926,9 @@ putPolygonBuffer:
 		lda	[polyBufferAddr], y
 		sta	<circleRadius+1
 
-		jsr	calcCircle_putPoly
+		jsr	calcCircleToPutPoly
 
-.nextData:
+.next_data:
 		lda	[polyBufferAddr]
 		tax
 		ldy	#1
@@ -2376,7 +2936,7 @@ putPolygonBuffer:
 		sta	<polyBufferAddr+1
 		stx	<polyBufferAddr+0
 
-.putPolyBufferLoop0:
+.loop0:
 		ldy	#4
 		lda	[polyBufferAddr], y	;COLOR
 
@@ -2408,12 +2968,12 @@ putPolygonBuffer:
 
 		ldy	#5
 		lda	[polyBufferAddr], y	;COUNT
-		jeq	.putPolyBufferEnd
+		jeq	.function_end
 
 		sta	<polyAttribute
-		bmi	.circleProc
+		bmi	.circle_process
 
-.polygonProc:
+;polygon process
 		and	#$0F
 		dec	a
 		sta	<clip2D0Count
@@ -2427,7 +2987,7 @@ putPolygonBuffer:
 
 		dey
 
-.putPolyBufferLoop1:
+.loop1:
 		lda	[polyBufferAddr], y
 		sta	<edgeX0
 		iny
@@ -2444,18 +3004,21 @@ putPolygonBuffer:
 		sta	<edgeY1
 		iny
 
+;check min EdgeY
 		cmp	<minEdgeY
-		bcs	.jp0
+		bcs	.check_max_Y
 		sta	<minEdgeY
 
-.jp0:
+.check_max_Y:
+;check max EdgeY
 		cmp	<maxEdgeY
-		bcc	.jp1
+		bcc	.check_Y0_eq_Y1
 		sta	<maxEdgeY
 
-.jp1:
+.check_Y0_eq_Y1:
+;check edgeY0 eq edgeY1
 		cmp	<edgeY0
-		beq	.jp2
+		beq	.skip_calcEdge_0
 		ldx	#1
 
 		phx
@@ -2464,14 +3027,14 @@ putPolygonBuffer:
 
 		plx
 
-.jp2:
+.skip_calcEdge_0:
 		ply
 
 		dec	<clip2D0Count
-		bne	.putPolyBufferLoop1
+		bne	.loop1
 
 		cpx	#0
-		beq	.jp4
+		beq	.next_jump
 
 		lda	[polyBufferAddr], y
 		sta	<edgeX0
@@ -2487,17 +3050,17 @@ putPolygonBuffer:
 		sta	<edgeY1
 
 		cmp	<edgeY0
-		beq	.jp3
+		beq	.skip_calcEdge_1
 
 		jsr	calcEdge
 
-.jp3:
+.skip_calcEdge_1:
 		jsr	putPolyLine
 
-.jp4:
-		jmp	.nextData
+.next_jump:
+		jmp	.next_data
 
-.putPolyBufferEnd:
+.function_end:
 		jsr	setInc1Vdc
 
 ;set MPR2,3 data
@@ -2583,7 +3146,7 @@ setModelRotation:
 
 		subw	<translationZ, <eyeTranslationZ
 
-		jsr	vertexTranslationDatas
+		jsr	translateVertices
 
 ;eye rotation
 		mov	<rotationX, <eyeRotationX
@@ -2633,7 +3196,7 @@ setModel:
 
 		cly
 
-.setModelLoop3:
+.loop:
 		phy
 
 		lda	[modelAddrWork], y	;ModelData Attribute
@@ -2651,14 +3214,14 @@ setModel:
 		lda	[modelAddrWork], y	;ModelData Count
 		sta	<setModelCount
 
-		bbr7	<setModelAttr, .polygonProc
+		bbr7	<setModelAttr, .polygon_process
 
 ;circle process
 		iny
 		lda	[modelAddrWork], y
 		tax
 		lda	transform2DWork0+VZ+1, x	;Z0<128 flag
-		jmi	.setModelJump0
+		jmi	.next_loop
 
 ;SAMPLE Z
 ;--------
@@ -2705,7 +3268,7 @@ setModel:
 
 		lda	<mul16d
 		ora	<mul16d+1
-		jeq	.setModelJump0
+		jeq	.next_loop
 
 		mov	clip2D0+8, <mul16d
 		mov	clip2D0+10, <mul16d+1
@@ -2735,9 +3298,10 @@ setModel:
 
 		stz	<backCheckFlag
 
-		jmp	.setBuffer
+		jmp	.set_buffer
 
-.polygonProc:
+;polygon process
+.polygon_process:
 		lda	<setModelCount
 
 ;push setModelCount for initialize front clip calculation
@@ -2755,11 +3319,11 @@ setModel:
 		phy
 
 ;check front clip
-.setModelLoop5:
+.check_front_clip:
 		lda	[modelAddrWork], y
 		tax
 		lda	transform2DWork0+VZ+1, x	;Z0<128 flag
-		bmi	.setModelJump7
+		bmi	.front_clip_process
 
 		phy
 
@@ -2788,15 +3352,15 @@ setModel:
 		iny
 
 		dec	<setModelCount
-		bne	.setModelLoop5
+		bne	.check_front_clip
 
 		ply
 		pla
 
-		bra	.setModelJump8
+		bra	.set_back_side_data
 
 ;initialize front clip calculation
-.setModelJump7:
+.front_clip_process:
 		ply
 		pla
 		dec	a
@@ -2805,11 +3369,11 @@ setModel:
 		stz	<model2DClipIndexWork
 
 ;cancel front clip calculation
-		bbr2	<setModelAttr, .setModelLoop4
-		jmp	.setModelJump0
+		bbr2	<setModelAttr, .front_clip_loop
+		jmp	.next_loop
 
 ;front clip calculation
-.setModelLoop4:
+.front_clip_loop:
 		lda	[modelAddrWork], y
 		tax
 
@@ -2822,7 +3386,7 @@ setModel:
 		ply
 
 		dec	<setModelCount
-		bne	.setModelLoop4
+		bne	.front_clip_loop
 
 ;--------
 		lda	[modelAddrWork], y
@@ -2834,26 +3398,25 @@ setModel:
 		jsr	clipFront
 
 		lda	<frontClipCount
-		jeq	.setModelJump0
+		jeq	.next_loop
 
-.setModelJump8:
+.set_back_side_data:
 		sta	<clip2D0Count
 
 		movq	 backCheckWork+0, clip2D0+0
 		movq	 backCheckWork+4, clip2D0+4
 		movq	 backCheckWork+8, clip2D0+8
 
-;check 2d clip
+;check 2D clip
 		jsr	checkClip2D
 		lda	<clip2DCheckFlag
-		jmi	.setModelJump0
+		jmi	.next_loop
 
-.setModelJump13:
 ;back side check cancel
-		bbr1	<setModelAttr, .setModelJump15
-		jmp	.setModelJump2
+		bbr1	<setModelAttr, .check_back_side
+		jmp	.set_front_color
 
-.setModelJump15:
+.check_back_side:
 ;back side check
 		stz	<backCheckFlag
 		subw	<mul16a, backCheckWork+8, backCheckWork+4	;X2-X1
@@ -2866,41 +3429,42 @@ setModel:
 		jsr	smul16
 
 		subq	<work8a, <mul16c
-		bmi	.setModelJump2
+		bmi	.set_front_color
 
 		lda	<work8a
 		ora	<work8a+1
 		ora	<work8a+2
 		ora	<work8a+3
-		jeq	.setModelJump0
+		jeq	.next_loop
 
 ;back side
 		smb0	<backCheckFlag
-		bbr0	<setModelAttr, .setModelJump6
-		jmp	.setModelJump0
+		bbr0	<setModelAttr, .set_back_color
+		jmp	.next_loop
 
-.setModelJump6:
+.set_back_color:
 		lda	<setModelBackColor
-		bra	.setModelJump10
+		bra	.set_polygon_color
 
-.setModelJump2:
+.set_front_color:
 ;front side
 		lda	<setModelFrontColor
 
-.setModelJump10:
+.set_polygon_color:
 		clc
 		adc	<polygonColorIndex
 
 		ldy	#4
 		sta	[polyBufferAddr], y	;COLOR
 
+;2D clip process
 		lda	<clip2DCheckFlag
-		beq	.setModelJump14
+		beq	.set_polygon_attribute
 
 		jsr	clip2D
-		jeq	.setModelJump0
+		jeq	.next_loop
 
-.setModelJump14:
+.set_polygon_attribute:
 		lda	<setModelAttr
 		and	#%11000000
 		ora	<clip2D0Count
@@ -2910,7 +3474,7 @@ setModel:
 ;--------
 			IFDEF SAMPLE_Z_MAX_ONLY
 
-.compareZMax:
+.compareZ_max:
 		ply
 		phy
 
@@ -2923,7 +3487,7 @@ setModel:
 		lda	[modelAddrWork], y	;ModelData Count
 		sta	<setModelCount
 
-.compareZLoop0:
+.compareZ_max_loop:
 		iny
 		lda	[modelAddrWork], y
 		tax
@@ -2934,16 +3498,16 @@ setModel:
 		lda	<sampleZ+1
 		sbc	transform2DWork1+VZ+1, x
 
-		bpl	.compareZJp00
+		bpl	.compareZ_next
 
 		lda	transform2DWork1+VZ, x
 		sta	<sampleZ
 		lda	transform2DWork1+VZ+1, x
 		sta	<sampleZ+1
 
-.compareZJp00:
+.compareZ_next:
 		dec	<setModelCount
-		bne	.compareZLoop0
+		bne	.compareZ_max_loop
 
 		ldy	#2
 		lda	<sampleZ
@@ -2958,9 +3522,9 @@ setModel:
 ;--------
 
 		tst	#ATTR_SYSTEM_Z_MAX + ATTR_SYSTEM_Z_MIN, <systemConfig
-		jne	.compareZMinMax
+		jne	.compareZ_min_max
 
-.compareZAvg:
+;average process
 		ply
 		phy
 
@@ -2977,7 +3541,7 @@ setModel:
 
 		pha
 
-.compareZLoop1:
+.compareZ_avg_loop:
 		iny
 		lda	[modelAddrWork], y
 		tax
@@ -2997,13 +3561,14 @@ setModel:
 		sta	<sampleZWork+2
 
 		dec	<setModelCount
-		bne	.compareZLoop1
+		bne	.compareZ_avg_loop
 
 		pla
 
 		cmp	#4
-		bne	.compareZJp02
+		bne	.compareZ_avg_3vertices
 
+;average of 4 vertices
 		lsr	<sampleZWork+2
 		ror	<sampleZWork+1
 		ror	<sampleZWork
@@ -3016,9 +3581,10 @@ setModel:
 		ror	a
 		sta	<sampleZ
 
-		bra	.compareAvgEnd
+		bra	.compareZ_Avg_End
 
-.compareZJp02:
+.compareZ_avg_3vertices:
+;average of 3 vertices
 		movw	<sampleZ, <sampleZWork+1
 
 		lsr	<sampleZWork+2
@@ -3051,7 +3617,7 @@ setModel:
 
 		addw	<sampleZ, <sampleZWork
 
-.compareAvgEnd:
+.compareZ_Avg_End:
 		ldy	#3
 		lda	<sampleZ+1
 		asl	a
@@ -3063,20 +3629,21 @@ setModel:
 		ror	a
 		sta	[polyBufferAddr], y
 
-		bra	.compareEnd
+		bra	.compareZ_End
 
-.compareZMinMax:
+.compareZ_min_max:
+;min max process
 		ply
 		phy
 
-		bbr7	<systemConfig, .compareZMinInit
+		bbr7	<systemConfig, .compareZ_min_init
 		movw	<sampleZ, #-16384
-		bra	.compareZJp03
+		bra	.compareZ_min_max_init
 
-.compareZMinInit:
+.compareZ_min_init:
 		movw	<sampleZ, #16384
 
-.compareZJp03:
+.compareZ_min_max_init:
 		iny
 		iny
 		iny
@@ -3084,7 +3651,7 @@ setModel:
 		lda	[modelAddrWork], y	;ModelData Count
 		sta	<setModelCount
 
-.compareZLoop0:
+.compareZ_min_max_loop:
 		iny
 		lda	[modelAddrWork], y
 		tax
@@ -3104,22 +3671,22 @@ setModel:
 		lda	<sampleZ+1
 		sbc	<sampleZWork+1
 
-		bbr7	<systemConfig, .compareZMinJp
-		bpl	.compareZJp00
-		bra	.compareZJp01
+		bbr7	<systemConfig, .compareZ_min_process
+		bpl	.compareZ_min_max_next
+		bra	.compareZ_max_process
 
-.compareZMinJp:
-		bmi	.compareZJp00
+.compareZ_min_process:
+		bmi	.compareZ_min_max_next
 
-.compareZJp01:
+.compareZ_max_process:
 		lda	<sampleZWork
 		sta	<sampleZ
 		lda	<sampleZWork+1
 		sta	<sampleZ+1
 
-.compareZJp00:
+.compareZ_min_max_next:
 		dec	<setModelCount
-		bne	.compareZLoop0
+		bne	.compareZ_min_max_loop
 
 		ldy	#2
 		lda	<sampleZ
@@ -3128,15 +3695,15 @@ setModel:
 		lda	<sampleZ+1
 		sta	[polyBufferAddr], y
 
-.compareEnd:
+.compareZ_End:
 			ENDIF
 ;--------
 
 ;set buffer
-.setBuffer:
+.set_buffer:
 		movw	<polyBufferNow, #polyBufferStart
 
-.setBufferLoop:
+.set_buffer_loop:
 		lda	[polyBufferNow]		;NEXT ADDR
 		sta	<polyBufferNext
 		ldy	#1
@@ -3151,13 +3718,13 @@ setModel:
 		lda	[polyBufferAddr], y
 		sbc	[polyBufferNext], y
 
-		bpl	.setBufferJump		;SAMPLE Z >= NEXT SAMPLE Z
+		bpl	.set_buffer_address	;SAMPLE Z >= NEXT SAMPLE Z
 
 		movw	<polyBufferNow, <polyBufferNext
 
-		bra	.setBufferLoop
+		bra	.set_buffer_loop
 
-.setBufferJump:
+.set_buffer_address:
 		lda	<polyBufferNext		;BUFFER -> NEXT
 		sta	[polyBufferAddr]
 		lda	<polyBufferAddr		;NOW -> BUFFER
@@ -3168,12 +3735,13 @@ setModel:
 		lda	<polyBufferAddr+1
 		sta	[polyBufferNow], y
 
-;set data
-		bbs0	<backCheckFlag, .setModelJump11
+;set 2d vertex
+		bbs0	<backCheckFlag, .set_reverse_2d_vertex
 
 		clx
 		ldy	#6
-.setModelLoop2:
+
+.set_2d_vertex_loop:
 		lda	clip2D0, x
 		sta	[polyBufferAddr], y
 		inx
@@ -3187,18 +3755,20 @@ setModel:
 		iny
 
 		dec	<clip2D0Count
-		bne	.setModelLoop2
+		bne	.set_2d_vertex_loop
 
-		bra	.setModelJump12
+		bra	.next_buffer_address
 
-.setModelJump11:
+
+.set_reverse_2d_vertex:
 		lda	<clip2D0Count
 		dec	a
 		asl	a
 		asl	a
 		tax
 		ldy	#6
-.setModelLoop6:
+
+.set_reverse_2d_vertex_loop:
 		lda	clip2D0, x
 		sta	[polyBufferAddr], y
 		inx
@@ -3211,24 +3781,24 @@ setModel:
 		iny
 
 		dec	<clip2D0Count
-		bne	.setModelLoop6
+		bne	.set_reverse_2d_vertex_loop
 
-.setModelJump12:
+.next_buffer_address:
 ;next buffer address
 		clc
 		tya
 		adc	<polyBufferAddr
 		sta	<polyBufferAddr
-		bcc	.setModelJump0
+		bcc	.next_loop
 		inc	<polyBufferAddr+1
 
-.setModelJump0:
+.next_loop:
 		pla
 		add	#8
 		tay
 
 		dec	<modelPolygonCount
-		jne	.setModelLoop3
+		jne	.loop
 
 		ply
 		plx
@@ -3246,13 +3816,13 @@ clipFront:
 		and	#$80
 		ora	<frontClipFlag
 		sta	<frontClipFlag
-		jeq	.clipFrontJump8
+		jeq	.outside_screen
 
 		cmp	#$C0
-		bne	.clipFrontJump12
+		bne	.calculation_process
 		rts
 
-.clipFrontJump12:
+.calculation_process:
 ;clip front
 ;(128-Z0) => mul16d
 		sec
@@ -3365,7 +3935,7 @@ clipFront:
 		sbc	<mul16a+1
 		sta	<clipFrontY+1
 
-		bbs7	<frontClipFlag, .clipFrontJump10
+		bbs7	<frontClipFlag, .inside_Z0
 
 		ldy	<model2DClipIndexWork
 
@@ -3387,9 +3957,9 @@ clipFront:
 
 		inc	<frontClipCount
 
-		bra	.clipFrontJump9
+		bra	.function_end
 
-.clipFrontJump10:
+.inside_Z0:
 		ldy	<model2DClipIndexWork
 
 		lda	transform2DWork0+VX, x
@@ -3425,9 +3995,9 @@ clipFront:
 		inc	<frontClipCount
 		inc	<frontClipCount
 
-		bra	.clipFrontJump9
+		bra	.function_end
 
-.clipFrontJump8:
+.outside_screen:
 		ldy	<model2DClipIndexWork
 
 		lda	transform2DWork0+VX, x
@@ -3448,7 +4018,7 @@ clipFront:
 
 		inc	<frontClipCount
 
-.clipFrontJump9:
+.function_end:
 		rts
 
 
@@ -3462,43 +4032,49 @@ checkClip2D:
 
 		clx
 		ldy	<clip2D0Count
-.loop00:
+.loop:
+;check X<0
 		lda	clip2D0+1, x
-		bpl	.jp00
+		bpl	.check_X_255
 
 		inc	<clipCountX0
+		bra	.check_Y_0
 
-.jp00:
+.check_X_255:
+;check X>255
 		lda	clip2D0+1, x
-		beq	.jp01
-		bmi	.jp01
+		beq	.check_Y_0
 
 		inc	<clipCountX255
 
-.jp01:
+.check_Y_0:
+;check Y<0
 		lda	clip2D0+3, x
-		bpl	.jp02
+		bpl	.check_Y_255
 
 		inc	<clipCountY0
+		bra	.next_loop
 
-.jp02:
+
+.check_Y_255:
+;check Y>DISPLAY_BOTTOM
 		sec
 		lda	clip2D0+2, x
 		sbc	#DISPLAY_BOTTOM
 		lda	clip2D0+3, x
 		sbc	#0
-		bmi	.jp03
+		bmi	.next_loop
 
 		inc	<clipCountY255
 
-.jp03:
+.next_loop:
 		inx
 		inx
 		inx
 		inx
 
 		dey
-		bne	.loop00
+		bne	.loop
 
 		stz	<clip2DCheckFlag
 
@@ -3506,27 +4082,27 @@ checkClip2D:
 		ora	<clipCountX255
 		ora	<clipCountY0
 		ora	<clipCountY255
-		beq	.jpEnd
+		beq	.function_end
 
 		mov	<clip2DCheckFlag, #$FF
 
 		lda	<clip2D0Count
 
 		cmp	<clipCountX0
-		beq	.jpEnd
+		beq	.function_end
 
 		cmp	<clipCountX255
-		beq	.jpEnd
+		beq	.function_end
 
 		cmp	<clipCountY0
-		beq	.jpEnd
+		beq	.function_end
 
 		cmp	<clipCountY255
-		beq	.jpEnd
+		beq	.function_end
 
 		mov	<clip2DCheckFlag, #$01
 
-.jpEnd:
+.function_end:
 		rts
 
 
@@ -3574,12 +4150,12 @@ clip2DX255:
 		cly
 		stz	<clip2D0Count
 
-		bra	.clip2DX255Loop0
+		bra	.loop
 
-.clip2DX255Rts:
+.function_end:
 		rts
 
-.clip2DX255Jump02:
+.inside_X0_X1:
 ;X0<=255 X1<=255
 		lda	clip2D1, y	;X0
 		sta	clip2D0, x	;X0
@@ -3598,7 +4174,7 @@ clip2DX255:
 		inx
 		inx
 
-.clip2DX255Jump03:
+.next_loop:
 ;X0>255 X1>255
 		iny
 		iny
@@ -3606,28 +4182,31 @@ clip2DX255:
 		iny
 
 		dec	<clip2D1Count
-		beq	.clip2DX255Rts
+		beq	.function_end
 
-.clip2DX255Loop0:
+.loop:
 		stz	<clip2DFlag
 
+;check X0>255
 		lda	clip2D1+1, y
-		beq	.clip2DX255Jump00
-		bmi	.clip2DX255Jump00
+		beq	.check_X1_255
+		bmi	.check_X1_255
 		smb0	<clip2DFlag
 
-.clip2DX255Jump00:
+.check_X1_255:
+;check X1>255
 		lda	clip2D1+5, y
-		beq	.clip2DX255Jump01
-		bmi	.clip2DX255Jump01
+		beq	.check_clip2DFlag
+		bmi	.check_clip2DFlag
 		smb1	<clip2DFlag
 
-.clip2DX255Jump01:
+.check_clip2DFlag:
+;check clip2DFlag
 		lda	<clip2DFlag
-		beq	.clip2DX255Jump02
+		beq	.inside_X0_X1
 
 		cmp	#$03
-		beq	.clip2DX255Jump03
+		beq	.next_loop
 
 ;(255-X0) to mul16a
 		sec
@@ -3671,7 +4250,7 @@ clip2DX255:
 		adc	clip2D1+3, y
 		sta	<mul16a+1
 
-		bbs1	<clip2DFlag, .clip2DX255Jump04
+		bbr0	<clip2DFlag, .inside_X0
 ;X0>255 X1<=255
 		lda	#$FF
 		sta	clip2D0, x	;X0
@@ -3689,9 +4268,9 @@ clip2DX255:
 		inx
 		inx
 
-		jmp	.clip2DX255Jump03
+		jmp	.next_loop
 
-.clip2DX255Jump04:
+.inside_X0:
 ;X0<=255 X1>255
 		lda	clip2D1, y	;X0
 		sta	clip2D0, x	;X0
@@ -3716,7 +4295,7 @@ clip2DX255:
 
 		adx2	#8
 
-		jmp	.clip2DX255Jump03
+		jmp	.next_loop
 
 
 ;===============================================================================
@@ -3741,12 +4320,12 @@ clip2DX0:
 		cly
 		stz	<clip2D1Count
 
-		bra	.clip2DX0Loop0
+		bra	.loop
 
-.clip2DX0Rts:
+.function_end:
 		rts
 
-.clip2DX0Jump02:
+.inside_X0_X1:
 ;X0>=0 X1>=0
 		lda	clip2D0, y	;X0
 		sta	clip2D1, x	;X0
@@ -3765,7 +4344,7 @@ clip2DX0:
 		inx
 		inx
 
-.clip2DX0Jump03:
+.next_loop:
 ;X0<0 X1<0
 		iny
 		iny
@@ -3773,26 +4352,29 @@ clip2DX0:
 		iny
 
 		dec	<clip2D0Count
-		beq	.clip2DX0Rts
+		beq	.function_end
 
-.clip2DX0Loop0:
+.loop:
 		stz	<clip2DFlag
 
+;check X0<0
 		lda	clip2D0+1, y	;X0
-		bpl	.clip2DX0Jump00
+		bpl	.check_X1_0
 		smb0	<clip2DFlag
 
-.clip2DX0Jump00:
+.check_X1_0:
+;check X1<0
 		lda	clip2D0+5, y	;X1
-		bpl	.clip2DX0Jump01
+		bpl	.check_clip2DFlag
 		smb1	<clip2DFlag
 
-.clip2DX0Jump01:
+.check_clip2DFlag:
+;check clip2DFlag
 		lda	<clip2DFlag
-		beq	.clip2DX0Jump02
+		beq	.inside_X0_X1
 
 		cmp	#$03
-		beq	.clip2DX0Jump03
+		beq	.next_loop
 
 ;(0-X0) to mul16a
 		sec
@@ -3836,7 +4418,7 @@ clip2DX0:
 		adc	clip2D0+3, y
 		sta	<mul16a+1
 
-		bbs1	<clip2DFlag, .clip2DX0Jump04
+		bbr0	<clip2DFlag, .inside_X0
 ;X0<0 X1>=0
 		stz	clip2D1, x	;X0
 		stz	clip2D1+1, x
@@ -3853,9 +4435,9 @@ clip2DX0:
 		inx
 		inx
 
-		jmp	.clip2DX0Jump03
+		jmp	.next_loop
 
-.clip2DX0Jump04:
+.inside_X0:
 ;X0>=0 X1<0
 		lda	clip2D0, y	;X0
 		sta	clip2D1, x	;X0
@@ -3879,7 +4461,7 @@ clip2DX0:
 
 		adx2	#8
 
-		jmp	.clip2DX0Jump03
+		jmp	.next_loop
 
 
 ;===============================================================================
@@ -3904,12 +4486,12 @@ clip2DY255:
 		cly
 		stz	<clip2D0Count
 
-		bra	.clip2DY255Loop0
+		bra	.loop
 
-.clip2DY255Rts:
+.function_end:
 		rts
 
-.clip2DY255Jump02:
+.inside_Y0_Y1:
 ;Y0<=191 Y1<=191
 		lda	clip2D1, y	;X0
 		sta	clip2D0, x	;X0
@@ -3928,7 +4510,7 @@ clip2DY255:
 		inx
 		inx
 
-.clip2DY255Jump03:
+.next_loop:
 ;Y0>191 Y1>191
 		iny
 		iny
@@ -3936,34 +4518,37 @@ clip2DY255:
 		iny
 
 		dec	<clip2D1Count
-		beq	.clip2DY255Rts
+		beq	.function_end
 
-.clip2DY255Loop0:
+.loop:
 		stz	<clip2DFlag
 
+;check Y0>255
 		sec
 		lda	clip2D1+2, y	;Y0
 		sbc	#DISPLAY_BOTTOM
 		lda	clip2D1+3, y
 		sbc	#0
-		bmi	.clip2DY255Jump00
+		bmi	.check_Y1_255
 		smb0	<clip2DFlag
 
-.clip2DY255Jump00:
+.check_Y1_255:
+;check Y1>255
 		sec
 		lda	clip2D1+6, y	;Y1
 		sbc	#DISPLAY_BOTTOM
 		lda	clip2D1+7, y
 		sbc	#0
-		bmi	.clip2DY255Jump01
+		bmi	.check_clip2DFlag
 		smb1	<clip2DFlag
 
-.clip2DY255Jump01:
+.check_clip2DFlag:
+;check clip2DFlag
 		lda	<clip2DFlag
-		beq	.clip2DY255Jump02
+		beq	.inside_Y0_Y1
 
 		cmp	#$03
-		beq	.clip2DY255Jump03
+		beq	.next_loop
 
 ;(191-Y0) to mul16a
 		sec
@@ -4007,7 +4592,7 @@ clip2DY255:
 		adc	clip2D1+1, y
 		sta	<mul16a+1
 
-		bbs1	<clip2DFlag, .clip2DY255Jump04
+		bbr0	<clip2DFlag, .inside_Y0
 ;Y0>191 Y1<=191
 		lda	<mul16a
 		sta	clip2D0, x	;X0
@@ -4025,9 +4610,9 @@ clip2DY255:
 		inx
 		inx
 
-		jmp	.clip2DY255Jump03
+		jmp	.next_loop
 
-.clip2DY255Jump04:
+.inside_Y0:
 ;Y0<=191 Y1>191
 		lda	clip2D1, y	;X0
 		sta	clip2D0, x	;X0
@@ -4052,7 +4637,7 @@ clip2DY255:
 
 		adx2	#8
 
-		jmp	.clip2DY255Jump03
+		jmp	.next_loop
 
 
 ;===============================================================================
@@ -4077,12 +4662,12 @@ clip2DY0:
 		cly
 		stz	<clip2D1Count
 
-		bra	.clip2DY0Loop0
+		bra	.loop
 
-.clip2DY0Rts:
+.function_end:
 		rts
 
-.clip2DY0Jump02:
+.inside_Y0_Y1:
 ;Y0>=0 Y1>=0
 		lda	clip2D0, y	;X0
 		sta	clip2D1, x	;X0
@@ -4101,7 +4686,7 @@ clip2DY0:
 		inx
 		inx
 
-.clip2DY0Jump03:
+.next_loop:
 ;Y0<0 Y1<0
 		iny
 		iny
@@ -4109,26 +4694,29 @@ clip2DY0:
 		iny
 
 		dec	<clip2D0Count
-		beq	.clip2DY0Rts
+		beq	.function_end
 
-.clip2DY0Loop0:
+.loop:
 		stz	<clip2DFlag
 
+;check Y0<0
 		lda	clip2D0+3, y	;Y0
-		bpl	.clip2DY0Jump00
+		bpl	.check_Y1_0
 		smb0	<clip2DFlag
 
-.clip2DY0Jump00:
+.check_Y1_0:
+;check Y1<0
 		lda	clip2D0+7, y	;Y1
-		bpl	.clip2DY0Jump01
+		bpl	.check_clip2DFlag
 		smb1	<clip2DFlag
 
-.clip2DY0Jump01:
+.check_clip2DFlag:
+;check clip2DFlag
 		lda	<clip2DFlag
-		beq	.clip2DY0Jump02
+		beq	.inside_Y0_Y1
 
 		cmp	#$03
-		beq	.clip2DY0Jump03
+		beq	.next_loop
 
 ;(0-Y0) to mul16a
 		sec
@@ -4172,7 +4760,7 @@ clip2DY0:
 		adc	clip2D0+1, y
 		sta	<mul16a+1
 
-		bbs1	<clip2DFlag, .clip2DY0Jump04
+		bbr0	<clip2DFlag, .inside_Y0
 ;Y0<0 Y1>=0
 		lda	<mul16a
 		sta	clip2D1, x	;X0
@@ -4189,9 +4777,9 @@ clip2DY0:
 		inx
 		inx
 
-		jmp	.clip2DY0Jump03
+		jmp	.next_loop
 
-.clip2DY0Jump04:
+.inside_Y0:
 ;Y0>=0 Y1<0
 		lda	clip2D0, y	;X0
 		sta	clip2D1, x	;X0
@@ -4215,7 +4803,7 @@ clip2DY0:
 
 		adx2	#8
 
-		jmp	.clip2DY0Jump03
+		jmp	.next_loop
 
 
 ;===============================================================================
@@ -4315,9 +4903,10 @@ getAngle:
 atan:
 		phx
 
+;sign check mul16b
 		lda	<mul16b+1
 		pha
-		bpl	.atanJump0
+		bpl	.check_sign_a
 
 		sec
 		lda	<mul16b
@@ -4330,10 +4919,11 @@ atan:
 		adc	#0
 		sta	<mul16b+1
 
-.atanJump0:
+.check_sign_a
+;check sign mul16a
 		lda	<mul16a+1
 		pha
-		bpl	.atanJump1
+		bpl	.atan_process
 
 		sec
 		lda	<mul16a
@@ -4346,24 +4936,28 @@ atan:
 		adc	#0
 		sta	<mul16a+1
 
-.atanJump1:
+.atan_process:
 		jsr	_atan
 
+;check minus mul16a
 		plx
-		bpl	.atanJump2
+		bpl	.check_minus_b
 
+;convert angle to 180 degrees minus angle
 		eor	#$FF
 		inc	a
 		eor	#$80
 
-.atanJump2:
+.check_minus_b:
+;check minus mul16b
 		plx
-		bpl	.atanJump3
+		bpl	.function_end
 
+;negate angle to adjust for negative Y
 		eor	#$FF
 		inc	a
 
-.atanJump3:
+.function_end:
 		plx
 		rts
 
@@ -4381,37 +4975,37 @@ _atan:
 
 		lda	<mul16a+1
 		ora	<mul16b+1
-		beq	.jp01
+		beq	.normalize_right
 
-.jp03:
+.normalize_left:
 ;left shift until one of the top 3 bits is set
 		lda	<mul16a+1
 		ora	<mul16b+1
 		and	#$E0
-		bne	.jp02
+		bne	.extract_high_byte
 
 		asl	<mul16a
 		rol	<mul16a+1
 		asl	<mul16b
 		rol	<mul16b+1
-		bra	.jp03
+		bra	.normalize_left
 
-.jp02:
+.extract_high_byte:
 		mov	<mul16a, <mul16a+1
 		mov	<mul16b, <mul16b+1
 
-.jp01:
+.normalize_right:
 ;right-shifted so that it fits within 6 bits
 		lda	<mul16a
 		ora	<mul16b
 		and	#$C0
-		beq	.jp00
+		beq	.generate_index
 
 		lsr	<mul16a
 		lsr	<mul16b
-		bra	.jp01
+		bra	.normalize_right
 
-.jp00:
+.generate_index:
 ;generate 12bit(mul16b[11-6]:mul16a[5-0]) index
 		lda	<mul16b
 		stz	<mul16b
@@ -4716,6 +5310,26 @@ setAllPalette:
 
 
 ;===============================================================================
+resetWait:
+;
+		phx
+		phy
+
+		cly
+.loop0:
+		clx
+.loop1:
+		dex
+		bne	.loop1
+		dey
+		bne	.loop0
+
+		ply
+		plx
+		rts
+
+
+;===============================================================================
 ; initializeVdc
 ;-------------------------------------------------------------------------------
 ; Description:
@@ -4733,26 +5347,21 @@ setAllPalette:
 ;   A
 ;===============================================================================
 initializeVdc:
-		phx
-		phy
-
 ;disable interrupts
 		sei
 
+		phx
+		phy
+
 ;reset wait
-		cly
-.resetWaitloop0:
-		clx
-.resetWaitloop1:
-		dex
-		bne	.resetWaitloop1
-		dey
-		bne	.resetWaitloop0
+		jsr	resetWait
+		jsr	resetWait
 
 ;set vdc
-.vdcdataloop:	lda	vdcData, y
+.set_vdc_loop:
+		lda	vdcData, y
 		cmp	#$FF
-		beq	.vdcdataend
+		beq	.set_vce
 		sta	VDC_0
 		iny
 
@@ -4763,20 +5372,15 @@ initializeVdc:
 		lda	vdcData, y
 		sta	VDC_3
 		iny
-		bra	.vdcdataloop
-.vdcdataend:
+		bra	.set_vdc_loop
 
+.set_vce:
 ;set vce
 		movw	VCE_0, #VCE0_INIT_DATA
 
-;wait vsync
-		st012	#$05, #$0008
-
-.resetWait:
-		tst	#$20, VDC_0
-		beq	.resetWait
-
-		st012	#$05, #$0000
+;reset wait
+		jsr	resetWait
+		jsr	resetWait
 
 		ply
 		plx
@@ -4809,7 +5413,7 @@ clearBat:
 		rts
 
 
-;----------------------------
+;===============================================================================
 			IFDEF DISPLAY_BOTTOM_144
 SETBAT_DATA_COUNT	.equ	$0240
 			ELSE
@@ -4824,40 +5428,40 @@ setBat:
 		st0	#$02
 
 		movw	setBatWork, #$F200
-.clearbatloop0:
+.bat0_loop0:
 		movw	VDC_2, setBatWork
 
 		addw	setBatWork, #$0002
 		cmpw	setBatWork, #$F200 + SETBAT_DATA_COUNT
-		bcc	.clearbatloop0
+		bcc	.bat0_loop0
 
 		movw	setBatWork, #$F201
-.clearbatloop1:
+.bat0_loop1:
 		movw	VDC_2, setBatWork
 
 		addw	setBatWork, #$0002
 		cmpw	setBatWork, #$F201 + SETBAT_DATA_COUNT
-		bcc	.clearbatloop1
+		bcc	.bat0_loop1
 
 ;BAT1
 		st012	#$00, #$0400
 		st0	#$02
 
 		movw	setBatWork, #$F500
-.clearbatloop3:
+.bat1_loop0:
 		movw	VDC_2, setBatWork
 
 		addw	setBatWork, #$0002
 		cmpw	setBatWork, #$F500 + SETBAT_DATA_COUNT
-		bcc	.clearbatloop3
+		bcc	.bat1_loop0
 
 		movw	setBatWork, #$F501
-.clearbatloop4:
+.bat1_loop1:
 		movw	VDC_2, setBatWork
 
 		addw	setBatWork, #$0002
 		cmpw	setBatWork, #$F501 + SETBAT_DATA_COUNT
-		bcc	.clearbatloop4
+		bcc	.bat1_loop1
 
 		plx
 		rts
@@ -4931,7 +5535,7 @@ clearSatBuffer:
 		cla
 		clc
 
-.loop0:
+.loop:
 		tax
 
 		stz	satBuffer, x
@@ -4941,7 +5545,7 @@ clearSatBuffer:
 		stz	satBuffer+256+1, x
 
 		adc	#8
-		bne	.loop0
+		bne	.loop
 
 		clc
 		lda	<setBufferFirstNo
@@ -4979,20 +5583,20 @@ setSatBufferSkipNo:
 setSatBufferAutoNo:
 ;set sprite data
 ;argw0:Y, argw1:X, argw2:pattern No., argw3:attribute
-		bra	.startJp
+		bra	.check_no
 
-.skipJp:
+.skip_no:
 		clc
 		lda	<setBufferSetNo
 		adc	#7
 		and	#63
 		sta	<setBufferSetNo
 
-.startJp:
+.check_no:
 		lda	<setBufferSetNo
 		cmp	<setBufferSkipNo
-		bmi	.skipJp
-		beq	.skipJp
+		bmi	.skip_no
+		beq	.skip_no
 
 		jsr	setSatBuffer
 
@@ -5401,8 +6005,8 @@ putPolygonWithVsync:
 ;===============================================================================
 waitScreenVsync:
 ;Access to VRAM should be done after this function.
-.waitloop0:
-		bbs7	<vsyncFlag, .waitloop0
+.loop:
+		bbs7	<vsyncFlag, .loop
 		rts
 
 
@@ -5410,15 +6014,17 @@ waitScreenVsync:
 setSatToVram:
 ;
 ;set vram addr
-		bbs0	<drawingNo, .jp00
+		bbs0	<drawingNo, .set_buffer1
 
+;set buffer0
 		st012	#$00, #$0800
-		bra	.jp01
+		bra	.set_transfer
 
-.jp00:
+.set_buffer1:
+;set buffer1
 		st012	#$00, #$0900
 
-.jp01:
+.set_transfer:
 ;transfer sat to VRAM
 		st0	#$02
 		tia	satBuffer, VDC_2, 512
@@ -5476,9 +6082,9 @@ getRandom:
 		lda	randomSeed+1
 		lsr	a
 		rol	randomSeed
-		bcc	.getrandomJump
+		bcc	.skip_eor
 		eor	#$B4
-.getrandomJump:
+.skip_eor:
 		sta	randomSeed+1
 		eor	randomSeed
 
@@ -5568,15 +6174,14 @@ setCgToSgData:
 		rol	<argw2+1
 
 ;top or bottom
-		bbr1	<arg6, .jp00
+		bbr1	<arg6, .initialize_y
 ;bottom
 		addw	<argw2, #8
 
-.jp00:
-
+.initialize_y:
 		cly
 
-.loop00:
+.loop0:
 		st0	#$00
 		movw	VDC_2, <argw2
 
@@ -5585,9 +6190,9 @@ setCgToSgData:
 
 		st0	#$02
 
-.loop01:
+.loop1:
 ;left or right
-		bbs0	<arg6, .jp01
+		bbs0	<arg6, .set_right
 
 ;left
 		ldx	VDC_2
@@ -5597,9 +6202,9 @@ setCgToSgData:
 		stx	VDC_2
 		sta	VDC_3
 
-		bra	.jp02
+		bra	.next_data
 
-.jp01:
+.set_right:
 ;right
 		lda	VDC_2
 		ldx	VDC_3
@@ -5608,33 +6213,37 @@ setCgToSgData:
 		sta	VDC_2
 		stx	VDC_3
 
-.jp02:
+.next_data:
+;check CH3 end
 		iny
 		iny
 		cpy	#33
-		beq	.funcEnd
+		beq	.function_end
 
+;check CH0 end
 		cpy	#16
-		bne	.jp05
+		bne	.check_CH1_end
 		ldy	#1
-		bra	.jp07
+		bra	.next_loop0
 
-.jp05:
+.check_CH1_end
+;check CH1 end
 		cpy	#17
-		bne	.jp06
+		bne	.check_CH2_end
 		ldy	#16
-		bra	.jp07
+		bra	.next_loop0
 
-.jp06:
+.check_CH2_end
+;check CH2 end
 		cpy	#32
-		bne	.loop01
+		bne	.loop1
 		ldy	#17
 
-.jp07:
+.next_loop0:
 		addw	<argw2, #16
-		bra	.loop00
+		bra	.loop0
 
-.funcEnd:
+.function_end:
 		ply
 		plx
 		rts
@@ -5688,19 +6297,19 @@ setWriteVramAddress:
 		st0	#$00
 		sty	VDC_2
 
-		bbs0	<drawingNo, .jp0
+		bbs0	<drawingNo, .set_buffer1
 
 		stx	VDC_3
-		bra	.jp1
+		bra	.function_end
 
-.jp0:
+.set_buffer1:
 		clc
 		txa
 		adc	#$04
 
 		sta	VDC_3
 
-.jp1:
+.function_end:
 		ply
 		plx
 		rts
@@ -5772,15 +6381,15 @@ putString:
 
 		cly
 
-.loop0:
+.loop:
 		lda	[argw0], y
-		beq	.procEnd
+		beq	.function_end
 
 		jsr	setVramData
 		iny
-		bra	.loop0
+		bra	.loop
 
-.procEnd:
+.function_end:
 		ply
 		plx
 		rts
@@ -5816,13 +6425,13 @@ putHex:
 		.bank	POLYGON_SUB_FUNC_BANK
 		.org	$4000
 
-;----------------------------
+;===============================================================================
 ;for clearBuffer function
 		rts
 
 
-;----------------------------
-calcCircle_putPoly:
+;===============================================================================
+calcCircleToPutPoly:
 ;
 ;check top < 192
 		sec
@@ -5833,20 +6442,20 @@ calcCircle_putPoly:
 		sbc	<circleRadius+1
 
 ;top < 0 then
-		bmi	.jp11
+		bmi	.check_bottom
 ;0 <= top <= 255 then
-		beq	.jp10
+		beq	.top_inside
 ;top >= 256 then
 		rts
 
-.jp10:
+.top_inside:
 		lda	<minEdgeY
 		cmp	#DISPLAY_BOTTOM
-		bcc	.jp11
+		bcc	.check_bottom
 ;top >= 192 then
 		rts
 
-.jp11:
+.check_bottom:
 ;bottom >= 0
 		clc
 		lda	<circleCenterY
@@ -5854,11 +6463,11 @@ calcCircle_putPoly:
 		lda	<circleCenterY+1
 		adc	<circleRadius+1
 
-		bpl	.jp12
+		bpl	.check_left
 ;bottom < 0 then
 		rts
 
-.jp12:
+.check_left:
 ;left < 256
 		sec
 		lda	<circleCenterX
@@ -5866,12 +6475,12 @@ calcCircle_putPoly:
 		lda	<circleCenterX+1
 		sbc	<circleRadius+1
 
-		bmi	.jp13
-		beq	.jp13
+		bmi	.check_right
+		beq	.check_right
 ;left >= 256 then
 		rts
 
-.jp13:
+.check_right:
 ;right >= 0
 		clc
 		lda	<circleCenterX
@@ -5879,11 +6488,11 @@ calcCircle_putPoly:
 		lda	<circleCenterX+1
 		adc	<circleRadius+1
 
-		bpl	.jp14
+		bpl	.initialize_process
 ;right < 0 then
 		rts
 
-.jp14:
+.initialize_process:
 		mov	<minEdgeY, #$FF
 		stz	<maxEdgeY
 
@@ -5909,19 +6518,19 @@ calcCircle_putPoly:
 
 		bra	.loop0
 
-.jp999:
+.putPolyLine_process:
 		lda	<minEdgeY
 		cmp	#$FF
-		beq	.jp03
+		beq	.function_end
 		jmp	putPolyLine
-.jp03:
+.function_end:
 		rts
 
 .loop0:
 		cmpw	<circleX, <circleY
-		bmi	.jp999
+		bmi	.putPolyLine_process
 
-		bbr7	<circleD+1, .jp01
+		bbr7	<circleD+1, .minus_circleD
 
 		addw	<circleD, <circleDH
 
@@ -5929,9 +6538,9 @@ calcCircle_putPoly:
 
 		addwb	<circleDD, #2
 
-		bra	.jp02
+		bra	.check0_bottom_left
 
-.jp01:
+.minus_circleD:
 		addw	<circleD, <circleDD
 
 		addwb	<circleDH, #2
@@ -5943,27 +6552,27 @@ calcCircle_putPoly:
 		decw	<circleXRight0
 		incw	<circleXLeft0
 
-.jp02:
+.check0_bottom_left:
 		lda	<circleXLeft0
 		sta	<circleXLeftWork
 
 		lda	<circleXLeft0+1
-		beq	.jp20
-		bpl	.jp04
+		beq	.check0_bottom_right
+		bpl	.check1_bottom_left
 
 		stz	<circleXLeftWork
 
-.jp20:
+.check0_bottom_right:
 		lda	<circleXRight0
 		sta	<circleXRightWork
 
 		lda	<circleXRight0+1
-		bmi	.jp04
-		beq	.jp21
+		bmi	.check1_bottom_left
+		beq	.check0_bottom_min
 
 		mov	<circleXRightWork, #$FF
 
-.jp21:
+.check0_bottom_min:
 		clc
 		lda	<circleCenterY
 		adc	<circleY
@@ -5971,30 +6580,30 @@ calcCircle_putPoly:
 		lda	<circleCenterY+1
 		adc	<circleY+1
 
-		bne	.jp102
+		bne	.check0_top_min
 
 		cpy	#DISPLAY_BOTTOM
-		bcs	.jp102
+		bcs	.check0_top_min
 
 		cpy	<minEdgeY
-		bcs	.jp100
+		bcs	.check0_bottom_max
 
 		sty	<minEdgeY
 
-.jp100:
+.check0_bottom_max:
 		cpy	<maxEdgeY
-		bcc	.jp101
+		bcc	.set0_bottom_left_right
 
 		sty	<maxEdgeY
 
-.jp101:
+.set0_bottom_left_right:
 		lda	<circleXLeftWork
 		sta	edgeLeft, y
 
 		lda	<circleXRightWork
 		sta	edgeRight, y
 
-.jp102:
+.check0_top_min:
 		sec
 		lda	<circleCenterY
 		sbc	<circleY
@@ -6002,50 +6611,50 @@ calcCircle_putPoly:
 		lda	<circleCenterY+1
 		sbc	<circleY+1
 
-		bne	.jp04
+		bne	.check1_bottom_left
 
 		cpy	#DISPLAY_BOTTOM
-		bcs	.jp04
+		bcs	.check1_bottom_left
 
 		cpy	<minEdgeY
-		bcs	.jp200
+		bcs	.check0_top_max
 
 		sty	<minEdgeY
 
-.jp200:
+.check0_top_max:
 		cpy	<maxEdgeY
-		bcc	.jp201
+		bcc	.set0_top_left_right
 
 		sty	<maxEdgeY
 
-.jp201:
+.set0_top_left_right:
 		lda	<circleXLeftWork
 		sta	edgeLeft, y
 
 		lda	<circleXRightWork
 		sta	edgeRight, y
 
-.jp04:
+.check1_bottom_left:
 		lda	<circleXLeft1
 		sta	<circleXLeftWork
 
 		lda	<circleXLeft1+1
-		beq	.jp22
-		bpl	.jp05
+		beq	.check1_bottom_right
+		bpl	.next_step
 
 		stz	<circleXLeftWork
 
-.jp22:
+.check1_bottom_right:
 		lda	<circleXRight1
 		sta	<circleXRightWork
 
 		lda	<circleXRight1+1
-		bmi	.jp05
-		beq	.jp23
+		bmi	.next_step
+		beq	.check1_bottom_min
 
 		mov	<circleXRightWork, #$FF
 
-.jp23:
+.check1_bottom_min:
 		clc
 		lda	<circleCenterY
 		adc	<circleX
@@ -6053,30 +6662,30 @@ calcCircle_putPoly:
 		lda	<circleCenterY+1
 		adc	<circleX+1
 
-		bne	.jp302
+		bne	.check1_top_min
 
 		cpy	#DISPLAY_BOTTOM
-		bcs	.jp302
+		bcs	.check1_top_min
 
 		cpy	<minEdgeY
-		bcs	.jp300
+		bcs	.check1_bottom_max
 
 		sty	<minEdgeY
 
-.jp300:
+.check1_bottom_max:
 		cpy	<maxEdgeY
-		bcc	.jp301
+		bcc	.set1_bottom_left_right
 
 		sty	<maxEdgeY
 
-.jp301:
+.set1_bottom_left_right:
 		lda	<circleXLeftWork
 		sta	edgeLeft, y
 
 		lda	<circleXRightWork
 		sta	edgeRight, y
 
-.jp302:
+.check1_top_min:
 		sec
 		lda	<circleCenterY
 		sbc	<circleX
@@ -6084,30 +6693,30 @@ calcCircle_putPoly:
 		lda	<circleCenterY+1
 		sbc	<circleX+1
 
-		bne	.jp05
+		bne	.next_step
 
 		cpy	#DISPLAY_BOTTOM
-		bcs	.jp05
+		bcs	.next_step
 
 		cpy	<minEdgeY
-		bcs	.jp400
+		bcs	.check1_top_max
 
 		sty	<minEdgeY
 
-.jp400:
+.check1_top_max:
 		cpy	<maxEdgeY
-		bcc	.jp401
+		bcc	.set1_top_left_right
 
 		sty	<maxEdgeY
 
-.jp401:
+.set1_top_left_right:
 		lda	<circleXLeftWork
 		sta	edgeLeft, y
 
 		lda	<circleXRightWork
 		sta	edgeRight, y
 
-.jp05:
+.next_step:
 		incw	<circleY
 
 		incw	<circleXRight1
@@ -6116,7 +6725,7 @@ calcCircle_putPoly:
 		jmp	.loop0
 
 
-;----------------------------
+;===============================================================================
 calcEdge:
 ;
 		lda	<edgeY1
@@ -6132,61 +6741,61 @@ calcEdge:
 		sec
 		lda	<edgeX1
 		sbc	<edgeX0
-		beq	.edgeJump1L
+		beq	.edge1L
 
 		sta	<edgeSlopeX
-		stz	<edgeSigneX
-		bcs	.edgeJump3L
+		stz	<edgeSignX
+		bcs	.edge3L
 
 		eor	#$FF
 		inc	a
 		sta	<edgeSlopeX
 
-		mov	<edgeSigneX, #$FF
+		mov	<edgeSignX, #$FF
 
-		bra	.edgeJump3L
+		bra	.edge3L
 
-.edgeJump1L:
+.edge1L:
 ;edgeX0 = edgeX1
 		lda	#EDGE_FUNC_L_2_3_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
 		jmp	calcEdgeLEX
 
-.edgeJump3L:
+.edge3L:
 ;edgeSlope compare
 		lda	<edgeSlopeY
 		cmp	<edgeSlopeX
-		bcs	.edgeJump4L
+		bcs	.edge4L
 
 ;edgeSlopeX > edgeSlopeY
 ;set bank
 		lda	#EDGE_FUNC_L_0_1_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
-;check edgeSigneX
-		bbs7	<edgeSigneX, .edgeJump10L
+;check edgeSignX
+		bbs7	<edgeSignX, .edge10L
 
-;edgeSigneX plus
+;edgeSignX plus
 		jmp	calcEdgeL0
 
-;edgeSigneX minus
-.edgeJump10L:
+;edgeSignX minus
+.edge10L:
 		jmp	calcEdgeL1
 
-.edgeJump4L:
+.edge4L:
 ;edgeSlopeY >= edgeSlopeX
 ;set bank
 		lda	#EDGE_FUNC_L_2_3_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
-;check edgeSigneX
-		bbs7	<edgeSigneX, .edgeYLoop8L
+;check edgeSignX
+		bbs7	<edgeSignX, .edgeYLoop8L
 
-;edgeSigneX plus
+;edgeSignX plus
 		jmp	calcEdgeL2
 
-;edgeSigneX minus
+;edgeSignX minus
 .edgeYLoop8L:
 		jmp	calcEdgeL3
 
@@ -6208,66 +6817,66 @@ calcEdge:
 		sec
 		lda	<edgeX1
 		sbc	<edgeX0
-		beq	.edgeJump1R
+		beq	.edge1R
 
 		sta	<edgeSlopeX
-		stz	<edgeSigneX
-		bcs	.edgeJump3R
+		stz	<edgeSignX
+		bcs	.edge3R
 
 		eor	#$FF
 		inc	a
 		sta	<edgeSlopeX
 
-		mov	<edgeSigneX, #$FF
+		mov	<edgeSignX, #$FF
 
-		bra	.edgeJump3R
+		bra	.edge3R
 
-.edgeJump1R:
+.edge1R:
 ;edgeX0 = edgeX1
 		lda	#EDGE_FUNC_R_2_3_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
 		jmp	calcEdgeREX
 
-.edgeJump3R:
+.edge3R:
 ;edgeSlope compare
 		lda	<edgeSlopeY
 		cmp	<edgeSlopeX
-		bcs	.edgeJump4R
+		bcs	.edge4R
 
 ;edgeSlopeX > edgeSlopeY
 ;set bank
 		lda	#EDGE_FUNC_R_0_1_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
-;check edgeSigneX
-		bbs7	<edgeSigneX, .edgeJump10R
+;check edgeSignX
+		bbs7	<edgeSignX, .edge10R
 
-;edgeSigneX plus
+;edgeSignX plus
 		jmp	calcEdgeR0
 
-;edgeSigneX minus
-.edgeJump10R:
+;edgeSignX minus
+.edge10R:
 		jmp	calcEdgeR1
 
-.edgeJump4R:
+.edge4R:
 ;edgeSlopeY >= edgeSlopeX
 ;set bank
 		lda	#EDGE_FUNC_R_2_3_BANK
 		tam	#POLYGON_EDGE_FUNC_MAP
 
-;check edgeSigneX
-		bbs7	<edgeSigneX, .edgeYLoop8R
+;check edgeSignX
+		bbs7	<edgeSignX, .edgeYLoop8R
 
-;edgeSigneX plus
+;edgeSignX plus
 		jmp	calcEdgeR2
 
-;edgeSigneX minus
+;edgeSignX minus
 .edgeYLoop8R:
 		jmp	calcEdgeR3
 
 
-;----------------------------
+;===============================================================================
 putPolyLine:
 ;put horizontal lines
 		inc	<maxEdgeY
@@ -6282,14 +6891,14 @@ putPolyLine:
 		and	#$FE
 		tay
 
-		bbs0	<drawingNo, .jp4
+		bbs0	<drawingNo, .even_buffer1
 		jsr	putPolyLineProc0
-		bra	.jp5
-.jp4:
+		bra	.odd_line
+.even_buffer1:
 		jsr	putPolyLineProc1
 
-.jp5:
-		bbs6	<polyAttribute, .jp3
+.odd_line:
+		bbs6	<polyAttribute, .function_end
 
 		mov	<polyLineColorDataWork0, polyLineColorWork_L_P0
 		mov	<polyLineColorDataWork1, polyLineColorWork_L_P1
@@ -6301,52 +6910,52 @@ putPolyLine:
 		inc	a
 		tay
 
-		bbs0	<drawingNo, .jp6
+		bbs0	<drawingNo, .odd_buffer1
 		jsr	putPolyLineProc0
-		bra	.jp3
-.jp6:
+		bra	.function_end
+.odd_buffer1:
 		jsr	putPolyLineProc1
 
-.jp3:
+.function_end:
 		rts
 
 
-;----------------------------
+;===============================================================================
 putPolyLineProc0:
 ;put horizontal line
-		bra	.loopStart
+		bra	.loop_start
 
-.jpRts:
+.function_end:
 		rts
 
-.jpSwap:
+.swap_left_right:
 ;swap left and right
-		beq	.jp0
+		beq	.calculation_left_counts
 		ldx	edgeRight, y
 		sta	edgeRight, y
 		txa
 		sta	edgeLeft, y
-		bra	.jp0
+		bra	.calculation_left_counts
 
-.jpCount0:
-		jmp	.jpCount0Pg
+.line_count0:
+		jmp	.count0_process
 
+.loop:
 ;loop
-.loop0:
 		iny
 		iny
 
-.loopStart:
+.loop_start:
 		cpy	<maxEdgeY
-		bcs	.jpRts
+		bcs	.function_end
 
 ;compare left and right values
 		lda	edgeLeft, y
 		cmp	edgeRight, y
-		bcs	.jpSwap
+		bcs	.swap_left_right
 
+.calculation_left_counts:
 ;calculation left counts
-.jp0:
 		lsr	a
 		lsr	a
 		lsr	a
@@ -6391,7 +7000,7 @@ putPolyLineProc0:
 		tax
 		sec
 		sbc	<polyLineCount
-		beq	.jpCount0
+		beq	.line_count0
 
 ;center jump index
 		asl	a
@@ -6612,9 +7221,9 @@ putPolyLineProc0:
 		sta	VDC_3
 
 ;loop jump
-		jmp	.loop0
+		jmp	.loop
 
-.jpCount0Pg:
+.count0_process:
 ;count 0 then
 ;put line same address
 		ldx	edgeRight, y
@@ -6678,7 +7287,7 @@ putPolyLineProc0:
 		sta	VDC_3
 
 ;loop jump
-		jmp	.loop0
+		jmp	.loop
 
 
 ;--------
@@ -6760,42 +7369,42 @@ putPolyLineProc0:
 		dw	.centerVDC_02 +3*0	;30
 
 
-;----------------------------
+;===============================================================================
 putPolyLineProc1:
 ;put horizontal line
-		bra	.loopStart
+		bra	.loop_start
 
-.jpRts:
+.function_end:
 		rts
 
-.jpSwap:
+.swap_left_right:
 ;swap left and right
-		beq	.jp0
+		beq	.calculation_left_counts
 		ldx	edgeRight, y
 		sta	edgeRight, y
 		txa
 		sta	edgeLeft, y
-		bra	.jp0
+		bra	.calculation_left_counts
 
-.jpCount0:
-		jmp	.jpCount0Pg
+.line_count0:
+		jmp	.count0_process
 
+.loop:
 ;loop
-.loop0:
 		iny
 		iny
 
-.loopStart:
+.loop_start:
 		cpy	<maxEdgeY
-		bcs	.jpRts
+		bcs	.function_end
 
 ;compare left and right values
 		lda	edgeLeft, y
 		cmp	edgeRight, y
-		bcs	.jpSwap
+		bcs	.swap_left_right
 
+.calculation_left_counts:
 ;calculation left counts
-.jp0:
 		lsr	a
 		lsr	a
 		lsr	a
@@ -6840,7 +7449,7 @@ putPolyLineProc1:
 		tax
 		sec
 		sbc	<polyLineCount
-		beq	.jpCount0
+		beq	.line_count0
 
 ;center jump index
 		asl	a
@@ -7061,9 +7670,9 @@ putPolyLineProc1:
 		sta	VDC_3
 
 ;loop jump
-		jmp	.loop0
+		jmp	.loop
 
-.jpCount0Pg:
+.count0_process:
 ;count 0 then
 ;put line same address
 		ldx	edgeRight, y
@@ -7127,7 +7736,7 @@ putPolyLineProc1:
 		sta	VDC_3
 
 ;loop jump
-		jmp	.loop0
+		jmp	.loop
 
 
 ;--------
@@ -7362,7 +7971,8 @@ polyLineRightDatas:
 
 
 ;----------------------------
-		.org	$5000
+		.org	ATAN_DATA_BASE_ADDR
+
 		INCBIN	"atan.dat"		;  4K
 
 
@@ -7388,7 +7998,7 @@ polyLineRightDatas:
 
 ;////////////////////////////
 		.bank	CLEAR_FUNC_BANK
-		.org	$4000
+		.org	CLEAR_FUNC_BASE_ADDR
 
 clearBufferSub:
 		INCBIN	"clear.dat"		;  8K

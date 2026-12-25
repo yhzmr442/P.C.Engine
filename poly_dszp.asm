@@ -124,7 +124,7 @@ edgeX1			.ds	1
 edgeY1			.ds	1
 edgeSlopeX		.ds	1
 edgeSlopeY		.ds	1
-edgeSigneX		.ds	1
+edgeSignX		.ds	1
 edgeJumpAddr		.ds	2
 
 ;---------------------
@@ -185,6 +185,19 @@ tempw1			equ	temp2
 temp4			.ds	1
 temp5			.ds	1
 tempw2			equ	temp4
+
+;---------------------
+			.org	shareAreaTop
+matrix0			.ds	2
+vertex0			.equ	matrix0
+
+matrix1			.ds	2
+vertex1			.equ	matrix1
+
+matrix2			.ds	2
+vertex2			.equ	matrix2
+
+matrixTemp		.ds	4
 
 ;---------------------
 			.org	shareAreaBottom
